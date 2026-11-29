@@ -148,6 +148,13 @@ source env.fish
 - **0.6.1 · 机房拓扑 + TB 显存 + 模型注册表**：`vram_rack_casing` / `optical_switch_casing`（原生 CTM）、`iv_hbm_module`(4 TB) / `luv_hbm_module`(16 TB) / `jailbreak_card` 物品；`vram_storage_rack`（5×5×3，4 槽）、`optical_fabric_switch`（5×4×3，聚合 128 CWU/t，超限 **503 + 300 ticks**）、`moe_router_rack`（5×5×5，部署槽 + 4 LoRA + DeepThink）；`AIModelDefinition` / `AIModels` 运行时注册表，**10 台模型**分 `LOCAL` / `API` 两阵营（本地占显存零 Token，API 零本地显存计 Token）。
 - **0.6.2 · 物理总线与光缆网络**：批量物料改走 GTCEu 原生 `IMPORT_ITEMS` / `EXPORT_ITEMS`；刀片、HBM、权重、LoRA 等驻留硬件经支持 Forge 物品能力的**机房硬件仓**装卸，旧存档装仓口即可取回已装载硬件。底座必须压在同一片正交连通、同高、无缺口的矩形架空地板上（短边 ≥5、长边 ≤24、长宽比 ≤3:1）。跨房及对外用算走原生算力传输仓 + 连续光学管道 + 原生算力接收仓，**断链归零**。
 
+## 0.6.5 内容（模型身份固化 + 权重量化 + 真实部署）
+
+- **模型身份固化**：开放权重模块 NBT 新增 `hc_model`（具体模型 ID）与 `hc_quant`（`fp16`/`int8`/`int4`）；预训练集群用编程电路 #1–#5 选定要训练的具体开源模型（1=Qwen 9187，2=DeepSeek Flash，3=DeepSeek Pro，4=GLM Flash，5=GLM Max），训练时长与能耗按模型体量（VRAM TB）缩放，导出的权重模块 NBT 携带该模型 ID。
+- **权重量化**：微调刻录舱新增两条单向量化配方（编程电路 #7=FP16→INT8、#8=INT8→INT4）：每降一档部署显存减半，INT4 强制禁用 DeepThink（量化剪掉反思头）；量化不可逆。
+- **真实部署**：MoE 路由器删除「切换本地模型」按钮——部署模型完全由槽位权重模块的 NBT 身份决定；上线前增加按显存体积计算的 LOADING 冷启动读条（每 0.5 TB 一个 tick，Qwen 16 TB ≈ 32 s），未装完不提供推理，断电/换卡重置进度。
+- **顺手修复**：MoeScreenRender 在东西朝向（EAST/WEST）下大屏水平镜像的渲染缺陷——两个朝向现在翻转纹理 U 轴，画面从任何水平朝向看都是正的。
+
 ## 0.6.3 内容（8 组音效 + MoE 6×6 鲸娘发光大屏）
 
 ### 音效

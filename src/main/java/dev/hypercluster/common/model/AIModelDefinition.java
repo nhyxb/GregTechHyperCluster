@@ -2,6 +2,8 @@ package dev.hypercluster.common.model;
 
 import net.minecraft.resources.ResourceLocation;
 
+import dev.hypercluster.common.item.OpenWeightModuleItem;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -181,6 +183,23 @@ public final class AIModelDefinition {
         total += cards * loraVramTerabytes();
         if (deepThink) {
             total += deepThinkVramTerabytes();
+        }
+        return total;
+    }
+
+    /**
+     * 0.6.5 — quantisation-aware VRAM: the deployment cost of a module whose weights were
+     * exported at {@code quant} ({@code fp16}/{@code int8}/{@code int4}). Each step down halves
+     * the footprint (FP16 → INT8 halves it, INT8 → INT4 halves it again); LoRA and DeepThink
+     * reserves quantise with the base weights. {@code deepThink} is ignored at INT4 — the
+     * quantiser prunes the reflection head, so INT4 never reserves DeepThink VRAM.
+     */
+    public int vramForQuantized(int loras, boolean deepThink, String quant) {
+        int total = vramFor(loras, OpenWeightModuleItem.QUANT_INT4.equals(quant) ? false : deepThink);
+        if (OpenWeightModuleItem.QUANT_INT8.equals(quant)) {
+            total = Math.max(1, (total + 1) / 2);
+        } else if (OpenWeightModuleItem.QUANT_INT4.equals(quant)) {
+            total = Math.max(1, (total + 3) / 4);
         }
         return total;
     }

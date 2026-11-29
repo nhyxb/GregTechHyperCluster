@@ -24,6 +24,7 @@ import dev.hypercluster.HyperCluster;
 import dev.hypercluster.client.renderer.MoeScreenRender;
 import dev.hypercluster.common.machine.DataScrubbingTowerMachine;
 import dev.hypercluster.common.machine.LoraEngravingChamberMachine;
+import dev.hypercluster.common.machine.MicroBurnerMachine;
 import dev.hypercluster.common.machine.RedTeamSandboxMachine;
 import dev.hypercluster.common.machine.TelemetryChemicalReactorMachine;
 import dev.hypercluster.common.machine.TelemetryHatchMachine;
@@ -275,7 +276,7 @@ public final class HyperClusterMachines {
         // P03 — HV Micro Burner: logging chain (telemetry log + blank carrier -> edge chip).
         HV_MICRO_BURNER = HyperCluster.REGISTRATE
                 .machine("hv_micro_burner",
-                        holder -> new SimpleTieredMachine(holder, GTValues.HV, defaultTankSizeFunction))
+                        holder -> new MicroBurnerMachine(holder, GTValues.HV, defaultTankSizeFunction))
                 .tier(GTValues.HV)
                 .langValue("HV Micro Burner")
                 .editableUI(SimpleTieredMachine.EDITABLE_UI_CREATOR
@@ -692,6 +693,11 @@ public final class HyperClusterMachines {
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.state.idle", "");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.state.no_dataset",
                 "Feed a high-purity dataset into the item import bus to start a run.");
+        // 0.6.5 — the circuit picks the trained model; an unknown circuit number refuses to start.
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.model",
+                "Training model: %s (circuit #1–#5 selects the open model)");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.state.no_model",
+                "Unknown model circuit: use programmed circuits #1–#5 to pick the open model to train.");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.state.output_blocked",
                 "Training complete: extract an item from the export bus to release the module.");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.state.no_computation",

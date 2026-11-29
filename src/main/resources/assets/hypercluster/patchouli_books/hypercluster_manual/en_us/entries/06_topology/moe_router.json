@@ -20,7 +20,7 @@
     {
       "type": "patchouli:text",
       "title": "Loading, OOM and Going Offline",
-      "text": "After a module is inserted the router asks the cluster pool for the TB the model declares:$(li)Pool is big enough → $(bold)ONLINE$(): the model is resident and bills CWU/t per tick.$(li)Pool is short → $(bold)OOM$(): the load is $(bold)refused$() and not a single CWU/t is charged.$(br2)$(bold)Pulling the card, pulling an HBM module, darkening a memory rack or a chunk reload$() all take the model offline on that very tick (EVICTED/EMPTY) — it never shows online while the memory is already gone."
+      "text": "After a module is inserted the router asks the cluster pool for the TB the model declares:$(li)Pool is big enough → a $(bold)LOADING$() cold start runs first — the bar is sized by the model's VRAM volume (one tick per 0.5 TB; Qwen 16 TB ≈ 32 s) and no inference is served until it completes.$(li)Pool is short → $(bold)OOM$(): the load is $(bold)refused$() and not a single CWU/t is charged.$(br2)$(bold)Pulling the card, swapping the module, losing power, darkening a memory rack or a chunk reload$() all take the model offline on that very tick and reset the cold-start progress."
     },
     {
       "type": "patchouli:text",
@@ -30,12 +30,27 @@
     {
       "type": "patchouli:text",
       "title": "Obtaining the Weights",
-      "text": "Feed a high-purity domain dataset into the training cluster import bus and collect the trained weights from its export bus. Install the module in slot 1 of the hardware hatch."
+      "text": "Feed a high-purity domain dataset into the training cluster import bus and pick the open model with programmed circuits #1–#5 (1=Qwen 9187, 2=DeepSeek Flash, 3=DeepSeek Pro, 4=GLM Flash, 5=GLM Max) — the run length and draw scale with the model's size, and the exported module carries the model identity in its NBT."
     },
     {
       "type": "patchouli:text",
       "title": "GLM Shutdown Diagnosis",
-      "text": "Install a trained open-weight module, then use Cycle local model on the router to choose GLM or DeepSeek. Connect inference hatches to a powered GLM-2333 Flash or Max router with online VRAM, using raised flooring or optical cable.$(br2)The hatch, controller and Jade report power, input, output, maintenance or pause issues. The router shows the active alert count and latest reason."
+      "text": "Install a trained open-weight module whose NBT identity is GLM-2333 Flash or Max. Connect inference hatches to a powered GLM-2333 Flash or Max router with online VRAM, using raised flooring or optical cable.$(br2)The hatch, controller and Jade report power, input, output, maintenance or pause issues. The router shows the active alert count and latest reason."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "0.6.5 Strict Slot Identity",
+      "text": "From 0.6.5 the deployed model is whatever open-weight module sits in the deployment slot — the old $(italic)Cycle local model$() button is gone. To deploy another model, swap the module: the NBT identity on the module (hc_model) is the contract."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Quantisation (0.6.5)",
+      "text": "The fine-tuning chamber quantises a module one step down the one-way ladder: FP16 → INT8 (circuit #7) then INT8 → INT4 (circuit #8). Each step halves the deployment VRAM. Quantisation is $(bold)irreversible$(): an INT4 module never regains FP16 precision, and INT4 disables DeepThink (the reflection head is pruned)."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Cloning the Weights",
+      "text": "The micro burner clones a module: one open-weight module (kept) + one blank carrier → a second module with the same identity. Useful for staging the same weights across machine rooms without retraining."
     }
   ]
 }

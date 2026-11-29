@@ -80,8 +80,10 @@ public final class HyperClusterItems {
     public static final ItemEntry<OpenWeightModuleItem> OPEN_WEIGHT_MODULE = registerModule(
             "open_weight_module", "Open-Weight Module",
             "item.hypercluster.open_weight_module.tooltip",
-            "A trained open-weight model checkpoint. Its NBT records the domain, precision and training version.",
-            "item.hypercluster.open_weight_module.summary", "%s · %s · v%s");
+            "A trained open-weight model checkpoint. Its NBT records the domain, precision, training version, model identity and quantisation level.",
+            "item.hypercluster.open_weight_module.summary", "%s · %s · v%s",
+            "item.hypercluster.open_weight_module.model", "Model: %s",
+            "item.hypercluster.open_weight_module.quant", "Quantised: %s (half the VRAM per step, irreversible)");
 
     // 0.6.1 — TB-scale cluster memory and the uncensored-model patch card.
     public static final ItemEntry<TooltipItem> IV_HBM_MODULE = register("iv_hbm_module",

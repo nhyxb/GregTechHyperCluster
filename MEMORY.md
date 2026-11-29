@@ -197,3 +197,11 @@
 - **Pre-release 自动判定**：tag 为 `v0.*` 或含 `-`（`-alpha`/`-beta`/`-rc`）→ `--prerelease`；否则正式版。Release Notes：curated body（`.github/release-body.md` 由 workflow 生成）+ `--generate-notes`；`docs/reports/${mod_version}_acceptance_report.md` 存在时附绝对链接。
 - **⚠️ GitHub 默认 shell 无 pipefail**（`bash -e {0}` 报最后一个命令的退出码），所有 `gradle | tee` 步骤必须显式 `shell: bash` + `set -o pipefail`——release.yml 与 ci.yml 均已遵守，新增步骤照此办理。
 - 发版只上传主 JAR 与 `SHA256SUMS.txt`；Gradle `build` 默认不产 `-sources` jar，勿手动补充发布。
+
+## GTCEu 7.4.0 原版多方块部件钩子（0.6.4）
+
+- `RecipeLogic.afterWorking` 会在真实输出写入之前和取消时调用。外置结算应先看完成进度，再按禁止虚空溢出的规则模拟物理输出，并用 GT 输出处理器的同步变更通知确认常规产物实际入仓。宿主允许虚空溢出时，常规配方模拟会跳过可虚空的容量检查。
+- `WorkableMultiblockMachine.doModifyRecipe` 先跑部件，再跑机器定义的超频与并行修改。基于部件的最终 EU/t 折扣可用复制过的配方数据传递参数，在原生 modifier 后追加折扣。GT 的 `GTRecipe.copy()` 共享原 `data`，写标记前要另行复制 NBT。
+- 原生配方搜索按完整输入与输出匹配过滤。诊断输出堵塞时可复用 `GTRecipeType.searchRecipe` 的索引，以能满足的常规输入和条件筛出候选，再独立模拟输出。
+- 用 0.6.4 GameTest 的存档确认，IV 推理维护复合仓方块实体的 `maintenanceProblems` 位于 NBT 根层。做手动自动维护测试时，先让 GLM 离线并取出对齐芯片，再用 `/data modify block X Y Z maintenanceProblems set value 62b` 注入一项扳手故障。恢复 GLM 后读取同字段，应从 `62b` 恢复至 `63b`。
+- 推理维护复合仓可通过完整的同房架空地板请求 CWU/t。部件用 GT 配方能力实际扣算，地板和光缆共享机柜的同 tick 预算，每次请求选用一条路径。断供会回退基础配方，供算恢复后会在下一批重新评估；`IndustrialIntegrationTests.floorInferencePaysSharedRackAndFallsBack` 覆盖此流程。

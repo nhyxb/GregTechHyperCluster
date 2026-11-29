@@ -1,6 +1,8 @@
 package dev.hypercluster.common.machine.training;
 
 import dev.hypercluster.common.machine.datacenter.LiquidDatacenterRating;
+import dev.hypercluster.common.model.AIModelDefinition;
+import dev.hypercluster.common.model.AIModels;
 
 /**
  * 0.6 · tensor pretraining and outsourced-compute contract (pure, GameTest-assertable).
@@ -125,6 +127,61 @@ public final class TrainingRating {
     /** The version an exported module carries: the run's completed epoch count. */
     public static int moduleVersion(int checkpointPercent) {
         return Math.max(1, resumePercent(checkpointPercent) / CHECKPOINT_EVERY_PERCENT);
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.5 — per-model training scale + circuit selection //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * 0.6.5 — the open model a pretraining run trains, picked by the import bus's programmed
+     * circuit configuration: 1 (or no circuit) = Qwen 9187 Pro-Max-Ultra, 2 = DeepSeek Flash,
+     * 3 = DeepSeek Pro, 4 = GLM Flash, 5 = GLM Max. {@code null} for an out-of-range config.
+     */
+    public static AIModelDefinition trainingModelOfCircuit(int circuit) {
+        return switch (circuit) {
+            case 1, 0 -> AIModels.QWEN_9187_PRO_MAX_ULTRA;
+            case 2 -> AIModels.DEEPSEEK_V6767_FLASH;
+            case 3 -> AIModels.DEEPSEEK_V6767_PRO;
+            case 4 -> AIModels.GLM_2333_FLASH;
+            case 5 -> AIModels.GLM_2333_MAX;
+            default -> null;
+        };
+    }
+
+    /**
+     * 0.6.5 — training ticks for one model: the base run scaled by the model's VRAM volume
+     * (16 TB Qwen = base; a 32 TB model takes twice the ticks, a 64 TB one four times).
+     */
+    public static int scaledTrainingTicks(AIModelDefinition model) {
+        if (model == null) {
+            return BASE_TRAINING_TICKS;
+        }
+        return Math.max(1, Math.round(BASE_TRAINING_TICKS * model.vramTerabytes() / 16.0f));
+    }
+
+    /**
+     * 0.6.5 — the VRAM a training job occupies in the cluster pool: the model's own footprint
+     * (a 96 TB Qwen run holds the weights it trains; bigger models proportionally more), the
+     * same 体量差异化 the tick/CWU scaling follows.
+     */
+    public static int scaledJobVram(AIModelDefinition model) {
+        if (model == null) {
+            return dev.hypercluster.common.machine.datacenter.VramRating.TRAINING_JOB_TB;
+        }
+        return Math.max(dev.hypercluster.common.machine.datacenter.VramRating.TRAINING_JOB_TB,
+                model.vramTerabytes() * 6);
+    }
+
+    /**
+     * 0.6.5 — CWU/t a training run pulls, scaled by the model's VRAM volume the same way: a
+     * 32 TB job drinks twice the 16 TB baseline, so bigger models really cost more to train.
+     */
+    public static int scaledTrainingCWUt(AIModelDefinition model) {
+        if (model == null) {
+            return TRAINING_CWUT;
+        }
+        return Math.max(TRAINING_CWUT, Math.round(TRAINING_CWUT * model.vramTerabytes() / 16.0f));
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////

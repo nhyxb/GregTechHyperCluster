@@ -760,7 +760,7 @@ public class TrainingTests {
     }
 
     /** The 7×6×7 tensor pretraining cluster facing north. */
-    private static ClusterParts placeTensorCluster(GameTestHelper helper, int bx, int by, int bz) {
+    static ClusterParts placeTensorCluster(GameTestHelper helper, int bx, int by, int bz) {
         String[][] rows = {
                 { "BBBBBBB", "BBBBBBB", "BBBBBBB", "BBBBBBB", "BBBBBBB", "BBBBBBB", "BBBBBBB" },
                 { "BBSBBBB", "BBBBBBB", "BBBBBBB", "BBBBBBB", "BBBBBBB", "BBBBBBB", "BBBBBBB" },

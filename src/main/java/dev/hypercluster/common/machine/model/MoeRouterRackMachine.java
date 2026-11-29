@@ -96,6 +96,9 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
     /** Chebyshev reach (blocks) for the memory pool and compute providers. */
     public static final int POOL_RANGE = 16;
 
+    /** 0.6.5 · floor of the LOADING cold-start bar (ticks), even for the smallest model. */
+    public static final int MIN_LOAD_TICKS = 20;
+
     /** Deployment state of the router. */
     public enum State {
         /** No weights in the deployment slot. */
@@ -140,6 +143,9 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
     protected int lastVramTb = 0;
     @Persisted
     @DescSynced
+    protected int loadProgressTicks = 0;
+    @Persisted
+    @DescSynced
     protected int lastCwu = 0;
 
     /**
@@ -154,9 +160,6 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
 
     /** 0.6.3: stamp of the last terminal_alert cue, throttled by {@link MachineAlerts}. */
     protected long lastAlertTick = MachineAlerts.NEVER;
-
-    @Persisted
-    private String selectedModelId = "";
 
     private final Map<IvInferenceHatchMachine, ShutdownDiagnosis> alerts = new HashMap<>();
     private ShutdownDiagnosis lastDiagnosis = ShutdownDiagnosis.NONE;
@@ -206,6 +209,11 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
 
     public int getLastVramTb() {
         return lastVramTb;
+    }
+
+    /** 0.6.5 — ticks already burned on the current LOADING cold start (0 when resident). */
+    public int getLoadProgressTicks() {
+        return loadProgressTicks;
     }
 
     public int getLastCwu() {
@@ -343,19 +351,21 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         if (stack.isEmpty()) {
             return null;
         }
-        String domain = dev.hypercluster.common.item.OpenWeightModuleItem.domain(stack);
-        var selected = AIModels.catalog().get(selectedModelId);
-        if (selected != null && selected.camp() == AIModelDefinition.Camp.LOCAL && selected.servesDomain(domain)) {
-            return selected;
+        // 0.6.5 strict identity: the deployment slot's own weights decide the model — the tag on
+        // the module is the contract. Pre-0.6.5 weights (no tag) are Qwen 9187 Pro-Max-Ultra.
+        var model = AIModels.catalog().get(dev.hypercluster.common.item.OpenWeightModuleItem.modelId(stack));
+        if (model != null && model.isLocal() &&
+                model.servesDomain(dev.hypercluster.common.item.OpenWeightModuleItem.domain(stack))) {
+            return model;
         }
-        return AIModels.localModels().stream().filter(model -> model.servesDomain(domain)).findFirst().orElse(null);
+        return null;
     }
 
-    public void cycleModel() {
-        var models = AIModels.localModels();
-        int current = models.indexOf(modelInSlot());
-        selectedModelId = models.get((current + 1) % models.size()).id().toString();
-        unload("selection_changed");
+    /** The quantisation level of the deployed weights ({@code fp16}/{@code int8}/{@code int4}). */
+    public String deployedQuant() {
+        ItemStack stack = DatacenterHardwareHatchMachine.installedStack(hardwareInventory(), 0);
+        return stack.isEmpty() ? dev.hypercluster.common.item.OpenWeightModuleItem.QUANT_FP16 :
+                dev.hypercluster.common.item.OpenWeightModuleItem.quant(stack);
     }
 
     /** VRAM the current deployment would need, including LoRAs and DeepThink. */
@@ -423,6 +433,20 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         }
     }
 
+    /**
+     * 0.6.5 · the deployment tick, strict slot identity + cold start.
+     *
+     * <ol>
+     * <li>pause / maintenance gates (unchanged);</li>
+     * <li>the deployment slot's own weights decide the model — the tag on the module is the
+     * contract; pre-0.6.5 weights (no tag) are Qwen 9187 Pro-Max-Ultra; a domain-mismatched or
+     * unknown id refuses with OOM instead of silently redeploying another model;</li>
+     * <li>a cold start (weights present but not resident) charges a LOADING progress bar sized
+     * by the model's VRAM volume — the model is not resident and provides no inference until the
+     * bar completes; losing power, pulling the card or changing the weights resets the progress;</li>
+     * <li>with the load complete the model is resident: ONLINE, billed CWU/t per tick.</li>
+     * </ol>
+     */
     protected void tick() {
         if (!isFormed() || getLevel() == null || getLevel().isClientSide()) {
             return;
@@ -441,8 +465,18 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
             unload("empty");
             return;
         }
+        // 0.6.5: a powered-down cabinet evicts the resident model and resets the cold-start
+        // progress — after a power loss the next deployment pays the full load bar again.
+        if (!hasPower()) {
+            unload("no_power");
+            this.lastVramTb = model.vramForQuantized(getLoraCount(),
+                    deepThink && model.has(AIModelDefinition.Trait.DEEP_THINK), deployedQuant());
+            setState(State.EVICTED);
+            return;
+        }
         // Pulled card, pulled module or a dark memory cabinet evicts the model immediately.
-        int required = model.vramFor(getLoraCount(), deepThink && model.has(AIModelDefinition.Trait.DEEP_THINK));
+        int required = model.vramForQuantized(getLoraCount(),
+                deepThink && model.has(AIModelDefinition.Trait.DEEP_THINK), deployedQuant());
         int pool = poolTerabytes();
         if (!VramRating.fits(pool, required)) {
             if (!loadedModelId.isEmpty()) {
@@ -462,7 +496,19 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
             } else {
                 setState(State.LOADING);
             }
+            this.lastVramTb = required;
             return;
+        }
+        // 0.6.5 cold start: VRAM and compute both fit but the weights are not resident yet.
+        // The load runs on a progress bar sized by the model's VRAM volume; until it completes
+        // the model is not resident and no inference is served (isInferenceOnline == false).
+        if (loadedModelId.isEmpty()) {
+            if (loadProgressTicks < loadTotalTicks(model)) {
+                this.loadProgressTicks++;
+                setState(State.LOADING);
+                return;
+            }
+            // The cold start finished this tick: the weights are resident from now on.
         }
         // Everything checks out: the model is resident.
         this.loadedModelId = model.id().toString();
@@ -471,13 +517,26 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         setState(State.ONLINE);
     }
 
+    /**
+     * 0.6.5 · ticks the LOADING cold start takes for {@code model}: sized by the model's VRAM
+     * volume (one tick per 0.5 TB, 20 s for the 16 TB Qwen, 128 s for the 64 TB Pro), floor of
+     * 20 ticks so even a tiny model shows the bar.
+     */
+    public static int loadTotalTicks(AIModelDefinition model) {
+        if (model == null) {
+            return MIN_LOAD_TICKS;
+        }
+        return Math.max(MIN_LOAD_TICKS, model.vramTerabytes() * 2);
+    }
+
     /** Takes the model out of memory (kept on disk: the weights item stays in its slot). */
     public void unload(String reason) {
         this.loadedModelId = "";
         this.lastCwu = 0;
+        this.loadProgressTicks = 0;
         setState(switch (reason) {
             case "oom" -> State.OOM;
-            case "no_compute" -> State.EVICTED;
+            case "no_compute", "no_power" -> State.EVICTED;
             case "unformed", "empty" -> State.EMPTY;
             default -> State.EVICTED;
         });
@@ -570,14 +629,13 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
                 GuiTextures.BUTTON_POWER, this::isShowScreen, this::setShowScreen);
         screenToggle.setHoverTooltips(Component.translatable(uiKey + "screen.tooltip"));
         controls.addWidget(screenToggle);
-        var label = new TextTexture(uiKey + "select_model").setWidth(109)
+        // 0.6.5: the old "cycle local model" button is gone. The deployed model is whatever
+        // open-weight module sits in the deployment slot — the UI only shows its identity and
+        // the cold-start/load progress.
+        var label = new TextTexture(uiKey + "model_line").setWidth(109)
                 .setType(TextTexture.TextType.ROLL_ALWAYS).setDropShadow(false).setColor(0xff1d252b);
         controls.addWidget(new ButtonWidget(60, 0, 115, 18, new GuiTextureGroup(GuiTextures.BUTTON, label),
-                click -> {
-                    if (!click.isRemote) {
-                        cycleModel();
-                    }
-                }));
+                click -> {}));
         return MachineUi.multiblockPage(this, controls);
     }
 

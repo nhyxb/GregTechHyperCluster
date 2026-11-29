@@ -11,6 +11,7 @@ import com.gregtechceu.gtceu.api.machine.property.GTMachineModelProperties;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.transfer.item.CustomItemStackHandler;
 import com.gregtechceu.gtceu.client.model.machine.MachineRenderState;
+import com.gregtechceu.gtceu.common.item.IntCircuitBehaviour;
 
 import com.lowdragmc.lowdraglib.gui.widget.Widget;
 import com.lowdragmc.lowdraglib.syncdata.annotation.DescSynced;
@@ -33,6 +34,8 @@ import dev.hypercluster.common.machine.datacenter.DatacenterFloorNetwork;
 import dev.hypercluster.common.machine.datacenter.DatacenterOpticalNetwork;
 import dev.hypercluster.common.machine.datacenter.LiquidDatacenterRating;
 import dev.hypercluster.common.machine.datacenter.VramStorageRackMachine;
+import dev.hypercluster.common.model.AIModelDefinition;
+import dev.hypercluster.common.model.AIModels;
 
 import java.util.List;
 import java.util.Locale;
@@ -84,6 +87,7 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
     public enum RunState {
         IDLE,
         NO_DATASET,
+        NO_MODEL,
         NO_COMPUTATION,
         OOM,
         NO_COOLANT,
@@ -122,6 +126,10 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
     @Persisted
     @DescSynced
     protected String domain = "";
+    /** 0.6.5 — the model id the current (or last) run trained; exported onto the module NBT. */
+    @Persisted
+    @DescSynced
+    protected String trainedModelId = "";
     @Persisted
     @DescSynced
     protected int completedRuns = 0;
@@ -187,6 +195,11 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         return domain;
     }
 
+    /** 0.6.5 — the model id the current (or last) run trains; exported onto the module NBT. */
+    public String getTrainedModelId() {
+        return trainedModelId;
+    }
+
     public int getCompletedRuns() {
         return completedRuns;
     }
@@ -195,8 +208,14 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         return onBackupPower;
     }
 
+    /**
+     * 0.6.5 — the VRAM the current (or next) run occupies: scaled by the selected model
+     * (体量差异化), floored at the 96 TB training gate. {@code setJobVram} still forces an
+     * explicit override (tests, datapack tweaks).
+     */
     public int getJobVram() {
-        return jobVram;
+        AIModelDefinition model = TrainingRating.trainingModelOfCircuit(selectedCircuit());
+        return model == null ? jobVram : TrainingRating.scaledJobVram(model);
     }
 
     public void setJobVram(int vram) {
@@ -290,6 +309,21 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
      * The start gate, in order: pause, dataset, maintenance, VRAM (OOM), coolant, CWU/t, power.
      * A gate that fails records why and starts nothing — never a degraded silent run.
      */
+    /**
+     * 0.6.5 · the pretraining start gate, in order: pause, dataset, model selection, maintenance,
+     * VRAM (OOM), coolant, CWU/t, power.
+     *
+     * <p>
+     * <b>0.6.5 model selection.</b> The import bus's programmed circuit (1–5) selects which open
+     * model this run trains (1=Qwen 9187 Pro-Max-Ultra, 2=DeepSeek-V6767 Flash, 3=DeepSeek-V6767
+     * Pro, 4=GLM-2333 Flash, 5=GLM-2333 Max); circuit #1 (the default) matches the pre-0.6.5
+     * behaviour. The run is scaled by the model's VRAM volume (see
+     * {@link TrainingRating#scaledTrainingTicks}/{@link TrainingRating#scaledTrainingCWUt}), and
+     * the exported module carries the model id in NBT (0.6.5 model identity).
+     *
+     * <p>
+     * A gate that fails records why and starts nothing — never a degraded silent run.
+     */
     protected void tryStartRun() {
         if (!recipeLogic.isWorkingEnabled()) {
             state = RunState.PAUSED;
@@ -300,12 +334,19 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
             state = RunState.NO_DATASET;
             return;
         }
+        int circuit = selectedCircuit();
+        AIModelDefinition model = TrainingRating.trainingModelOfCircuit(circuit);
+        if (model == null) {
+            state = RunState.NO_MODEL;
+            return;
+        }
         if (maintenance != null && maintenance.getNumMaintenanceProblems() > 0) {
             state = RunState.LOW_POWER;
             return;
         }
         // VRAM gate: an oversized job refuses to start (OOM) instead of degrading silently.
-        if (!LiquidDatacenterRating.fitsVram(hostVramCapacity(), jobVram)) {
+        // 0.6.5: the job's VRAM scales with the trained model (体量差异化), floor at 96 TB.
+        if (!LiquidDatacenterRating.fitsVram(hostVramCapacity(), TrainingRating.scaledJobVram(model))) {
             state = RunState.OOM;
             return;
         }
@@ -317,12 +358,15 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
             state = RunState.NO_COMPUTATION;
             return;
         }
-        if (!hasPower(TrainingRating.TRAINING_EU_T)) {
+        if (!hasPower(scaledPower())) {
             state = RunState.LOW_POWER;
             return;
         }
         this.domain = dataset.is(HyperClusterItems.HIGH_PURITY_MINING_DATASET.get()) ?
                 TrainingRating.DOMAIN_MINING : TrainingRating.DOMAIN_CHEMICAL;
+        this.trainedModelId = model.id().toString();
+        // Scale the run to the model's size (体量差异化): a 64 TB model trains 4x the 16 TB base.
+        this.totalTicks = TrainingRating.scaledTrainingTicks(model);
         // Resume from the persisted checkpoint instead of restarting a half-done run.
         this.progressTicks = savedProgressTicks();
         this.running = true;
@@ -330,6 +374,22 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         this.state = RunState.TRAINING;
         dataset(false);
         updateRenderState();
+    }
+
+    /**
+     * 0.6.5 — the model a run trains, from the import buses' programmed circuits: 1 (or no
+     * circuit) = Qwen, 2 = DeepSeek Flash, 3 = DeepSeek Pro, 4 = GLM Flash, 5 = GLM Max;
+     * other configurations refuse to start. The controller has no ghost slot of its own — the
+     * circuit rides the import bus (IHasCircuitSlot lives on ItemBusPartMachine, not here).
+     */
+    protected int selectedCircuit() {
+        int busConfig = MultiblockItemBuses.circuitConfig(this);
+        return busConfig > 0 ? busConfig : 1;
+    }
+
+    /** Test-visible read of the effective circuit selection (ghost slot or import bus). */
+    public int selectedCircuitForTest() {
+        return selectedCircuit();
     }
 
     /** Ticks already covered by the persisted checkpoint (0 for a fresh run). */
@@ -347,9 +407,10 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
             failRun(true);
             return;
         }
-        if (!hasComputation() || !hasCoolant() ||
-                DatacenterOpticalNetwork.request(this, TrainingRating.TRAINING_CWUT, false) <
-                        TrainingRating.TRAINING_CWUT ||
+        // 0.6.5: the run bills the scaled CWU/t of the model it trains (体量差异化).
+        int demand = scaledCWUt();
+        if (!hasCoolant() ||
+                DatacenterOpticalNetwork.request(this, demand, false) < demand ||
                 !drainCoolant()) {
             failRun(true);
             return;
@@ -371,8 +432,9 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
     /** Grid power first, UPS cover second; sets {@link #onBackupPower}. */
     protected boolean payPower() {
         IEnergyContainer energy = getEnergyContainer();
-        if (energy != null && energy.getEnergyStored() >= TrainingRating.TRAINING_EU_T) {
-            energy.removeEnergy(TrainingRating.TRAINING_EU_T);
+        long draw = scaledPower();
+        if (energy != null && energy.getEnergyStored() >= draw) {
+            energy.removeEnergy(draw);
             if (onBackupPower) {
                 onBackupPower = false;
                 UpsPowerArrayMachine ups = findCoveringUps();
@@ -383,11 +445,24 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
             return true;
         }
         UpsPowerArrayMachine ups = findCoveringUps();
-        if (ups != null && ups.discharge(TrainingRating.TRAINING_EU_T) >= TrainingRating.TRAINING_EU_T) {
+        if (ups != null && ups.discharge(draw) >= draw) {
             onBackupPower = true;
             return true;
         }
         return false;
+    }
+
+    /**
+     * 0.6.5 — the EU/t draw of the current job: the base LuV draw scaled by the trained model's
+     * VRAM volume (a 32 TB model pulls twice the 16 TB baseline), floored at the base draw.
+     */
+    protected long scaledPower() {
+        AIModelDefinition model = AIModels.catalog().get(trainedModelId);
+        if (model == null) {
+            return TrainingRating.TRAINING_EU_T;
+        }
+        return Math.max(TrainingRating.TRAINING_EU_T,
+                Math.round(TrainingRating.TRAINING_EU_T * model.vramTerabytes() / 16.0));
     }
 
     /**
@@ -414,7 +489,8 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
     protected void finishRun() {
         ItemStack module = OpenWeightModuleItem.create(
                 new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()), domain,
-                TrainingRating.PRECISION, TrainingRating.moduleVersion(100), completedRuns + 1);
+                TrainingRating.PRECISION, TrainingRating.moduleVersion(100), completedRuns + 1,
+                trainedModelId);
         if (!MultiblockItemBuses.export(this, module, false)) {
             this.state = RunState.OUTPUT_BLOCKED;
             return;
@@ -445,9 +521,14 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
                 .mapToInt(VramStorageRackMachine::getTerabytesOnline).sum();
     }
 
+    /** 0.6.5 — the CWU/t this cluster's job drinks: scaled by the trained model's VRAM volume. */
+    protected int scaledCWUt() {
+        return TrainingRating.scaledTrainingCWUt(AIModels.catalog().get(trainedModelId));
+    }
+
     protected boolean hasComputation() {
-        return DatacenterOpticalNetwork.request(this, TrainingRating.TRAINING_CWUT, true) >=
-                TrainingRating.TRAINING_CWUT;
+        int demand = scaledCWUt();
+        return DatacenterOpticalNetwork.request(this, demand, true) >= demand;
     }
 
     protected boolean hasCoolant() {
@@ -556,6 +637,13 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
                     if (!isFormed()) {
                         return;
                     }
+                    // 0.6.5: which open model the next run trains (the import bus circuit decides).
+                    AIModelDefinition selected = TrainingRating.trainingModelOfCircuit(selectedCircuit());
+                    if (selected != null) {
+                        lines.add(Component.translatable(uiKey + "model",
+                                Component.translatable(selected.displayKey()).withStyle(ChatFormatting.AQUA))
+                                .withStyle(ChatFormatting.GRAY));
+                    }
                     lines.add(Component.translatable(uiKey + "progress",
                             Component.literal(String.format(Locale.ROOT, "%.1f%%", getProgressPercent()))
                                     .withStyle(ChatFormatting.AQUA),
@@ -564,7 +652,10 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
                             .withStyle(ChatFormatting.GRAY));
                     lines.add(Component.translatable(uiKey + "vram",
                             Component.literal(String.valueOf(hostVramCapacity())).withStyle(ChatFormatting.AQUA),
-                            Component.literal(String.valueOf(jobVram)).withStyle(ChatFormatting.AQUA))
+                            Component.literal(String.valueOf(
+                                    TrainingRating.scaledJobVram(TrainingRating
+                                            .trainingModelOfCircuit(selectedCircuit()))))
+                                    .withStyle(ChatFormatting.AQUA))
                             .withStyle(ChatFormatting.GRAY));
                     lines.add(Component.translatable(uiKey + "ups",
                             Component.translatable(uiKey + (hasUpsCover() ? "ups.covered" : "ups.bare"))

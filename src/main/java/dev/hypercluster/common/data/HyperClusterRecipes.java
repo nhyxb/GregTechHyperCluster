@@ -17,6 +17,7 @@ import net.minecraft.world.item.Items;
 
 import dev.hypercluster.HyperCluster;
 import dev.hypercluster.common.item.HyperClusterItems;
+import dev.hypercluster.common.item.OpenWeightModuleItem;
 import dev.hypercluster.common.machine.datacenter.IvInferenceHatchMachine;
 
 import static com.gregtechceu.gtceu.api.GTValues.EV;
@@ -88,6 +89,18 @@ public final class HyperClusterRecipes {
                 .inputItems(new ItemStack(HyperClusterItems.HIGH_PURITY_CHEMICAL_DATASET.get()))
                 .inputItems(new ItemStack(HyperClusterItems.BLANK_CARRIER.get()))
                 .outputItems(new ItemStack(HyperClusterItems.CHEMICAL_EDGE_CHIP.get()))
+                .save(provider);
+
+        // 0.6.5 — clone one open-weight module onto a fresh blank carrier: the template module
+        // is notConsumable (kept in its slot), the carrier is consumed, and the clone inherits
+        // the template's whole identity (model id, domain, precision, version, runs) through
+        // WeightCloneRecipeLogic at settlement time.
+        HyperClusterRecipeTypes.MICRO_BURNER_RECIPES
+                .recipeBuilder(HyperCluster.id("clone_open_weight_module"))
+                .notConsumable(new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()))
+                .inputItems(new ItemStack(HyperClusterItems.BLANK_CARRIER.get()))
+                .outputItems(new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()))
+                .duration(256)
                 .save(provider);
     }
 
@@ -261,6 +274,28 @@ public final class HyperClusterRecipes {
                 .inputFluids(GTMaterials.DistilledWater.getFluid(500))
                 .outputItems(new ItemStack(HyperClusterItems.CHEMICAL_LORA_CARD.get()))
                 .save(provider);
+
+        // 0.6.5 — quantise a module one step down the one-way FP16 -> INT8 -> INT4 ladder.
+        // The source module is notConsumable (it stays in its slot), the carrier is consumed,
+        // and the output is stamped with the source identity plus the next quant level in
+        // QuantizeRecipeLogic. Circuit #7 = INT8 (from fp16), circuit #8 = INT4 (from int8).
+        for (var step : new String[][] { { OpenWeightModuleItem.QUANT_INT8,
+                OpenWeightModuleItem.QUANT_FP16 },
+                { OpenWeightModuleItem.QUANT_INT4,
+                        OpenWeightModuleItem.QUANT_INT8 } }) {
+            HyperClusterRecipeTypes.LORA_ENGRAVING_RECIPES
+                    .recipeBuilder(HyperCluster.id("quantize_" + step[1]))
+                    .notConsumable(new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()))
+                    .inputItems(new ItemStack(HyperClusterItems.BLANK_CARRIER.get()))
+                    .circuitMeta(step[0].equals(OpenWeightModuleItem.QUANT_INT8) ?
+                            QuantizePlan.CIRCUIT_INT8 : QuantizePlan.CIRCUIT_INT4)
+                    .addData(QuantizePlan.QUANT_DATA, step[0])
+                    .addData(QuantizePlan.QUANT_FROM_DATA, step[1])
+                    .outputItems(new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()))
+                    .EUt(2048)
+                    .duration(200)
+                    .save(provider);
+        }
 
         // Red-team the mining edge chip: corrupted noise serves as adversarial samples; a chip
         // that survives comes out aligned (circuit #4 recipes at 25% less energy).
