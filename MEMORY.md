@@ -204,4 +204,13 @@
 - `WorkableMultiblockMachine.doModifyRecipe` 先跑部件，再跑机器定义的超频与并行修改。基于部件的最终 EU/t 折扣可用复制过的配方数据传递参数，在原生 modifier 后追加折扣。GT 的 `GTRecipe.copy()` 共享原 `data`，写标记前要另行复制 NBT。
 - 原生配方搜索按完整输入与输出匹配过滤。诊断输出堵塞时可复用 `GTRecipeType.searchRecipe` 的索引，以能满足的常规输入和条件筛出候选，再独立模拟输出。
 - 用 0.6.4 GameTest 的存档确认，IV 推理维护复合仓方块实体的 `maintenanceProblems` 位于 NBT 根层。做手动自动维护测试时，先让 GLM 离线并取出对齐芯片，再用 `/data modify block X Y Z maintenanceProblems set value 62b` 注入一项扳手故障。恢复 GLM 后读取同字段，应从 `62b` 恢复至 `63b`。
+
+## 0.6.5 模型身份、量化与真实部署（2026-11-29，feat/0.6.5-model-identity → PR #8）
+
+- **权重模块 NBT 契约**：`hc_model`（完整模型 ID 字符串，如 `hypercluster:qwen_9187_pro_max_ultra`）+ `hc_quant`（`fp16`/`int8`/`int4`）。**旧权重（无标签）默认解析为 Qwen 9187**——`OpenWeightModuleItem.modelId()` 是唯一解析入口，别在别处再读 tag。
+- **预训练集群体量差异化**：编程电路 **#1–#5** 选模型（`TrainingRating.trainingModelOfCircuit`）；训练时长 2400 t × VRAM/16、CWU 32 × VRAM/16、显存门槛 = 模型 VRAM × 6（`scaledJobVram`，96 TB 保底）。电路同时读**总线幽灵槽**（`getCircuitInventory()`）与**普通槽**（自动化插入实体电路走这里）——只扫一边会漏。
+- **克隆权重**：`MicroBurnerMachine`（`SimpleTieredMachine` 子类）+ `WeightCloneRecipeLogic`——模板模块 notConsumable，结算时 `OpenWeightModuleItem.cloneIdentity()` 把完整身份盖到输出上。GT 原生配方无法表达"输出继承输入 NBT"，必须在 RecipeLogic 层补。
+- **MoE 路由器真实部署**：删了「切换本地模型」按钮与 `selectedModelId`；`modelInSlot()` 严格按槽位 NBT 解析。**LOADING 冷启动**：`loadTotalTicks(model)` = VRAM×2 tick（最低 `MIN_LOAD_TICKS`=20），读条期间 `isInferenceOnline()=false` 不给推理；**断电/换卡在 `unload()` 统一清零 `loadProgressTicks`**（`@Persisted` 持久化）。tick 循环有独立电源门——掉电即逐出。
+- **量化阶梯（`QuantizePlan`）**：FP16→INT8（电路 #7）→INT4（电路 #8）单向不可逆。`vramForQuantized`：INT8=½、INT4=¼ 显存；**INT4 强制禁 DeepThink**（`vramFor(loras, QUANT_INT4.equals(quant) ? false : deepThink, quant)`——把 deepThink 参数先吃掉再算）。常量挂在 `OpenWeightModuleItem.QUANT_*`，`AIModelDefinition` 只是消费方。
+- **⚠️ GTCEu 陷阱**：多方块**控制器本身不实现 `IHasCircuitSlot`**——电路幽灵槽在 `ItemBusPartMachine` 上（`bus.getCircuitInventory()`），主控级 `instanceof IHasCircuitSlot` 永远 false。读电路配置要遍历 `getParts()` 找 `ItemBusPartMachine`（见 `MultiblockItemBuses.circuitConfig`）。
 - 推理维护复合仓可通过完整的同房架空地板请求 CWU/t。部件用 GT 配方能力实际扣算，地板和光缆共享机柜的同 tick 预算，每次请求选用一条路径。断供会回退基础配方，供算恢复后会在下一批重新评估；`IndustrialIntegrationTests.floorInferencePaysSharedRackAndFallsBack` 覆盖此流程。
