@@ -4,6 +4,11 @@ import net.minecraft.network.chat.MutableComponent;
 
 import com.tterrag.registrate.util.entry.ItemEntry;
 import dev.hypercluster.HyperCluster;
+import dev.hypercluster.common.data.TelemetryDomain;
+
+import java.util.function.Function;
+
+import javax.annotation.Nullable;
 
 /**
  * All items of GregTech HyperCluster.
@@ -11,6 +16,11 @@ import dev.hypercluster.HyperCluster;
  * <p>
  * The telemetry-chain items are plain, stackable (64) items with one translatable tooltip line
  * each: they are the identity anchors of the 0.1 release (P01) and the 0.2 data workshop.
+ *
+ * <p>
+ * <b>0.6.6.</b> The chain now spans four domains ({@link TelemetryDomain}). Its high-purity
+ * datasets are {@link HighPurityDatasetItem}s (they may carry a poisoned-sample flag) and its LoRA
+ * cards are {@link LoraCardItem}s (family, rank, covered domains, backdoor).
  */
 public final class HyperClusterItems {
 
@@ -28,9 +38,10 @@ public final class HyperClusterItems {
             "Recorded by a chemical machine when a tracked recipe batch settles. Scrub it in the data tower.");
     public static final ItemEntry<TooltipItem> CLEAN_DATASET = register("clean_dataset",
             "Clean Dataset", "Interference-free residue of telemetry scrubbing. Formats blank carriers.");
-    public static final ItemEntry<TooltipItem> HIGH_PURITY_MINING_DATASET = register("high_purity_mining_dataset",
+    public static final ItemEntry<HighPurityDatasetItem> HIGH_PURITY_MINING_DATASET = registerDataset(
+            "high_purity_mining_dataset",
             "High-Purity Mining Dataset", "Domain dataset refined from mining telemetry. Burns mining chips fast.");
-    public static final ItemEntry<TooltipItem> HIGH_PURITY_CHEMICAL_DATASET = register(
+    public static final ItemEntry<HighPurityDatasetItem> HIGH_PURITY_CHEMICAL_DATASET = registerDataset(
             "high_purity_chemical_dataset",
             "High-Purity Chemical Dataset", "Domain dataset refined from chemical telemetry. Burns chemical chips.");
     public static final ItemEntry<TooltipItem> CORRUPTED_NOISE = register("corrupted_noise",
@@ -41,9 +52,11 @@ public final class HyperClusterItems {
     // 0.2.1 — fine-tuning (LoRA) + red-team alignment chain.
     public static final ItemEntry<TooltipItem> GOLDEN_DATASET = register("golden_dataset",
             "Golden Dataset", "Golden-labelled samples exhaled by the scrubbing tower. Perfect engraving grade.");
-    public static final ItemEntry<TooltipItem> MINING_LORA_CARD = register("mining_lora_card",
+    public static final ItemEntry<LoraCardItem> MINING_LORA_CARD = registerLora("mining_lora_card",
+            TelemetryDomain.MINING,
             "Mining LoRA Card", "Domain fine-tune card engraved from high-purity mining data. Circuit #3 recipes.");
-    public static final ItemEntry<TooltipItem> CHEMICAL_LORA_CARD = register("chemical_lora_card",
+    public static final ItemEntry<LoraCardItem> CHEMICAL_LORA_CARD = registerLora("chemical_lora_card",
+            TelemetryDomain.CHEMICAL,
             "Chemical LoRA Card",
             "Domain fine-tune card engraved from high-purity chemical data. Circuit #3 recipes.");
     public static final ItemEntry<TooltipItem> ALIGNED_MINING_EDGE_CHIP = register("aligned_mining_edge_chip",
@@ -53,6 +66,56 @@ public final class HyperClusterItems {
             "aligned_chemical_edge_chip",
             "Aligned Chemical Edge Chip",
             "Passed red-team adversarial validation. Stable circuit #4 chemical recipes at 25% less energy.");
+
+    // 0.6.6 — metallurgy telemetry chain (EBF / alloy blast smelter / vacuum freezer / arc furnace).
+    public static final ItemEntry<TooltipItem> METALLURGY_TELEMETRY_LOG = register("metallurgy_telemetry_log",
+            "Metallurgy Telemetry Log",
+            "Recorded by a smelting or freezing machine when a tracked recipe batch settles. Scrub it in the data tower.");
+    public static final ItemEntry<HighPurityDatasetItem> HIGH_PURITY_METALLURGY_DATASET = registerDataset(
+            "high_purity_metallurgy_dataset",
+            "High-Purity Metallurgy Dataset",
+            "Domain dataset refined from metallurgy telemetry. Burns metallurgy chips fast.");
+    public static final ItemEntry<TooltipItem> METALLURGY_EDGE_CHIP = register("metallurgy_edge_chip",
+            "Metallurgy Edge Chip", "Edge-inference chip for the metallurgy domain. Unlocks yield-boosting recipes.");
+    public static final ItemEntry<TooltipItem> ALIGNED_METALLURGY_EDGE_CHIP = register(
+            "aligned_metallurgy_edge_chip",
+            "Aligned Metallurgy Edge Chip",
+            "Passed red-team adversarial validation. Stable circuit #4 metallurgy recipes at 25% less energy.");
+    public static final ItemEntry<LoraCardItem> METALLURGY_LORA_CARD = registerLora("metallurgy_lora_card",
+            TelemetryDomain.METALLURGY,
+            "Metallurgy LoRA Card",
+            "Domain fine-tune card engraved from high-purity metallurgy data. Circuit #3 recipes.");
+
+    // 0.6.6 — assembly telemetry chain (assembler / circuit assembler / assembly line / laser engraver).
+    public static final ItemEntry<TooltipItem> ASSEMBLY_TELEMETRY_LOG = register("assembly_telemetry_log",
+            "Assembly Telemetry Log",
+            "Recorded by an assembling or engraving machine when a tracked recipe batch settles. Scrub it in the data tower.");
+    public static final ItemEntry<HighPurityDatasetItem> HIGH_PURITY_ASSEMBLY_DATASET = registerDataset(
+            "high_purity_assembly_dataset",
+            "High-Purity Assembly Dataset",
+            "Domain dataset refined from assembly telemetry. Burns assembly chips fast.");
+    public static final ItemEntry<TooltipItem> ASSEMBLY_EDGE_CHIP = register("assembly_edge_chip",
+            "Assembly Edge Chip", "Edge-inference chip for the assembly domain. Unlocks part-saving recipes.");
+    public static final ItemEntry<TooltipItem> ALIGNED_ASSEMBLY_EDGE_CHIP = register("aligned_assembly_edge_chip",
+            "Aligned Assembly Edge Chip",
+            "Passed red-team adversarial validation. Stable circuit #4 assembly recipes at 25% less energy.");
+    public static final ItemEntry<LoraCardItem> ASSEMBLY_LORA_CARD = registerLora("assembly_lora_card",
+            TelemetryDomain.ASSEMBLY,
+            "Assembly LoRA Card",
+            "Domain fine-tune card engraved from high-purity assembly data. Circuit #3 recipes.");
+
+    // 0.6.6 — the merged LoRA card: two same-family cards in one slot, discounted bonus.
+    public static final ItemEntry<LoraCardItem> MERGED_LORA_CARD = registerLora("merged_lora_card", null,
+            "Merged LoRA Card",
+            "Two same-family LoRA cards fused into one: covers every listed domain at a discount, for one slot and less VRAM.");
+
+    // 0.6.6 — jailbreak-mining intel, sold at a satellite station.
+    public static final ItemEntry<TooltipItem> CLOSED_SOURCE_CLUE = register("closed_source_clue",
+            "Closed-Source Clue",
+            "A lead stripped out of a closed-source model by adversarial mining. Satellite stations pay well for it.");
+    public static final ItemEntry<TooltipItem> JAILBREAK_FRAGMENT = register("jailbreak_fragment",
+            "Jailbreak Fragment",
+            "A rare fragment of raw reasoning pried loose from a closed-source model. Worth a fortune at a satellite station.");
 
     // 0.3 — IV self-built compute: air-cooled datacenter chain.
     public static final ItemEntry<TooltipItem> IV_COMPUTE_BLADE = register("iv_compute_blade",
@@ -80,10 +143,11 @@ public final class HyperClusterItems {
     public static final ItemEntry<OpenWeightModuleItem> OPEN_WEIGHT_MODULE = registerModule(
             "open_weight_module", "Open-Weight Module",
             "item.hypercluster.open_weight_module.tooltip",
-            "A trained open-weight model checkpoint. Its NBT records the domain, precision, training version, model identity and quantisation level.",
+            "A trained open-weight model checkpoint. Its NBT records the domain, precision, training version, model identity, quantisation level and red-team certification.",
             "item.hypercluster.open_weight_module.summary", "%s · %s · v%s",
             "item.hypercluster.open_weight_module.model", "Model: %s",
-            "item.hypercluster.open_weight_module.quant", "Quantised: %s (half the VRAM per step, irreversible)");
+            "item.hypercluster.open_weight_module.quant", "Quantised: %s (half the VRAM per step, irreversible)",
+            "item.hypercluster.open_weight_module.cert", "Red-team certification: %s");
 
     // 0.6.1 — TB-scale cluster memory and the uncensored-model patch card.
     public static final ItemEntry<TooltipItem> IV_HBM_MODULE = register("iv_hbm_module",
@@ -94,7 +158,7 @@ public final class HyperClusterItems {
             "16 TB of high-bandwidth cluster memory. Four of them fill one memory rack (64 TB).");
     public static final ItemEntry<TooltipItem> JAILBREAK_CARD = register("jailbreak_card",
             "Jailbreak Patch Card",
-            "Unlocks whitelisted dangerous chemistry rounds on a morally-refusing closed-source model.");
+            "Unlocks whitelisted dangerous chemistry rounds on a morally-refusing closed-source model, and sharpens red-team jailbreak mining.");
 
     private HyperClusterItems() {}
 
@@ -107,14 +171,58 @@ public final class HyperClusterItems {
                 "This manual covers the HV through IV computing chain currently implemented in GregTech HyperCluster.$(br2)" +
                         "It walks through gathering telemetry from HV ore washing and burning edge chips, purifying datasets with LoRA fine-tuning and red-team alignment in EV, and scaling into either an IV air-cooled datacenter or a closed-source cloud satellite station.$(br2)" +
                         "Check EMI / JEI for full recipe lookups and multiblock previews.");
+
+        // 0.6.6 — the NBT contracts of the LoRA card and the dataset, plus the model families.
+        HyperCluster.REGISTRATE.addRawLang("item.hypercluster.lora_card.family", "Family: %s");
+        HyperCluster.REGISTRATE.addRawLang("item.hypercluster.lora_card.rank", "Rank: %s");
+        HyperCluster.REGISTRATE.addRawLang("item.hypercluster.lora_card.domains", "Domains: %s");
+        HyperCluster.REGISTRATE.addRawLang("item.hypercluster.lora_card.merged",
+                "Merged card: every listed domain takes effect at 75% of the rank bonus, for 75% of two cards' VRAM.");
+        HyperCluster.REGISTRATE.addRawLang("item.hypercluster.lora_card.backdoor",
+                "Backdoor: engraved from poisoned samples — extra power draw, weaker bonus, scrap noise. A red-team pass patches it.");
+        HyperCluster.REGISTRATE.addRawLang("item.hypercluster.dataset.poisoned",
+                "Poisoned samples mixed in: engrave it without a red-team scan and the LoRA card carries a backdoor.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.model.family.qwen", "Qwen");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.model.family.deepseek", "DeepSeek");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.model.family.glm", "GLM");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.lora.rank.low", "Low (×2 bonus)");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.lora.rank.mid", "Mid (×3 bonus, 1.5× VRAM)");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.lora.rank.high", "High (×4 bonus, 2× VRAM)");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.training.domain.metallurgy", "Metallurgy");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.training.domain.assembly", "Assembly");
+        // 0.6.6 — the red-team security certification grades of an open-weight module.
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.cert.none", "None");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.cert.c", "Grade C");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.cert.b", "Grade B");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.cert.a", "Grade A");
     }
 
     private static ItemEntry<TooltipItem> register(String name, String englishName, String englishTooltip) {
+        return registerItem(name, TooltipItem::new, englishName, englishTooltip);
+    }
+
+    /** 0.6.6 — a high-purity dataset: same registration, but an NBT-aware item class. */
+    private static ItemEntry<HighPurityDatasetItem> registerDataset(String name, String englishName,
+                                                                    String englishTooltip) {
+        return registerItem(name, HighPurityDatasetItem::new, englishName, englishTooltip);
+    }
+
+    /** 0.6.6 — a LoRA card for one domain, or the merged card when {@code domain} is null. */
+    private static ItemEntry<LoraCardItem> registerLora(String name, @Nullable TelemetryDomain domain,
+                                                        String englishName, String englishTooltip) {
+        return registerItem(name, properties -> new LoraCardItem(properties, domain), englishName,
+                englishTooltip);
+    }
+
+    private static <T extends net.minecraft.world.item.Item> ItemEntry<T> registerItem(String name,
+                                                                                       Function<net.minecraft.world.item.Item.Properties, T> factory,
+                                                                                       String englishName,
+                                                                                       String englishTooltip) {
         MutableComponent lang = HyperCluster.REGISTRATE.addRawLang("item.hypercluster." + name + ".tooltip",
                 englishTooltip);
         assert lang != null;
         return HyperCluster.REGISTRATE
-                .item(name, TooltipItem::new)
+                .item(name, factory::apply)
                 .model((context, provider) -> provider.withExistingParent(context.getName(),
                         provider.mcLoc("item/generated"))
                         .texture("layer0", provider.modLoc("item/" + context.getName())))

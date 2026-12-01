@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=east": {
+      "model": "hypercluster:block/machine/iv_telemetry_laser_engraver",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "hypercluster:block/machine/iv_telemetry_laser_engraver"
+    },
+    "facing=south": {
+      "model": "hypercluster:block/machine/iv_telemetry_laser_engraver",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "hypercluster:block/machine/iv_telemetry_laser_engraver",
+      "y": 270
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "0.6.6 · Metallurgy & Assembly Telemetry",
+  "category": "hypercluster:02_ev_workshop",
+  "icon": "hypercluster:metallurgy_telemetry_log",
+  "sortnum": 5,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Since 0.6.6 the telemetry chain spans four industrial domains: $(li)$(#0E7490)Mining$(): ore washer, macerator, centrifuge, sifter, electromagnetic separator.$(li)$(#0E7490)Chemical$(): chemical reactor, distillation, cracking, pyrolyse.$(li)$(#0E7490)Metallurgy$(): electric blast furnace, alloy blast smelter, vacuum freezer, arc furnace.$(li)$(#0E7490)Assembly$(): assembler, circuit assembler, assembly line, laser engraver.$(br2)Every domain owns the same five links: telemetry log → high-purity dataset → edge chip / aligned chip → domain LoRA card."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Feeding the generic hatch and the inference hatch",
+      "text": "Attach the $(item)HV Telemetry Hatch$() to a native multiblock such as the EBF, the alloy blast smelter, the vacuum freezer or the assembly line and every settled batch deposits one log of that domain.$(br2)The $(item)IV Inference Hatch$() now accepts every domain's chips and every LoRA card: ordinary chips save 25%, aligned chips 50%, and LoRA cards scale the by-product chance by rank and merge state."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "The four demonstrators",
+      "text": "Four single-block demonstrators open the new chains:$(li)$(item)EV Telemetry Arc Furnace$(): 1 glass block → 1 tempered glass (circuit #2 doubles it).$(li)$(item)EV Telemetry Assembler$(): stable titanium casing (circuit #2 halves the pipes).$(li)$(item)IV Telemetry Circuit Assembler$(): basic circuit board (circuit #2 halves the resistors).$(li)$(item)IV Telemetry Laser Engraver$(): ILC wafer (circuit #2 halves the time).$(br2)Each ships the base / chip / LoRA / aligned variants."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Alignment and scrubbing",
+      "text": "The new domains' chips align in the $(item)Red-Team Sandbox$() with 2 corrupted noise into aligned chips (circuit #4, 25% less energy).$(br2)Their logs also scrub in the $(item)Data Scrubbing Tower$() — and the tower may mix in $(bold)poisoned samples$(); see the 0.6.6 red-team entry."
+    }
+  ]
+}

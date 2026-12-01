@@ -50,7 +50,7 @@ public class QuantizeRecipeLogic extends RecipeLogic {
     /** True when the finished recipe is one of the chamber's quantise recipes. */
     private static boolean applies(GTRecipe recipe) {
         return recipe.id.getNamespace().equals(dev.hypercluster.HyperCluster.MOD_ID) &&
-                recipe.id.getPath().startsWith("quantize_") &&
+                dev.hypercluster.common.machine.RecipeIds.name(recipe.id).startsWith("quantize_") &&
                 recipe.data.contains(QuantizePlan.QUANT_DATA);
     }
 

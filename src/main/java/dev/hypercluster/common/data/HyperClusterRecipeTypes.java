@@ -40,6 +40,8 @@ public final class HyperClusterRecipeTypes {
     public static GTRecipeType MICRO_BURNER_RECIPES;
     public static GTRecipeType TELEMETRY_ORE_WASHING_RECIPES;
     public static GTRecipeType TELEMETRY_CHEMICAL_PROCESSING_RECIPES;
+    public static GTRecipeType TELEMETRY_METALLURGY_RECIPES;
+    public static GTRecipeType TELEMETRY_ASSEMBLY_RECIPES;
     public static GTRecipeType DATA_SCRUBBING_RECIPES;
     public static GTRecipeType LORA_ENGRAVING_RECIPES;
     public static GTRecipeType RED_TEAM_TESTING_RECIPES;
@@ -84,6 +86,28 @@ public final class HyperClusterRecipeTypes {
                 .setProgressBar(GuiTextures.PROGRESS_BAR_ARROW_MULTIPLE, LEFT_TO_RIGHT)
                 .setSound(com.gregtechceu.gtceu.common.data.GTSoundEntries.CHEMICAL);
 
+        // 0.6.6 — metallurgy telemetry: the arc furnace host (the EBF, alloy blast smelter and
+        // vacuum freezer are multiblocks and log through the HV telemetry hatch instead).
+        TELEMETRY_METALLURGY_RECIPES = register("telemetry_metallurgy")
+                .setMaxIOSize(3, 3, 0, 0)
+                .setEUIO(IO.IN)
+                .prepareBuilder(builder -> builder.EUt(32).duration(60))
+                .setSlotOverlay(false, false, GuiTextures.CRUSHED_ORE_OVERLAY)
+                .setSlotOverlay(true, false, GuiTextures.DUST_OVERLAY)
+                .setProgressBar(GuiTextures.PROGRESS_BAR_ARROW, LEFT_TO_RIGHT)
+                .setSound(com.gregtechceu.gtceu.common.data.GTSoundEntries.ARC);
+
+        // 0.6.6 — assembly telemetry: the assembler, circuit assembler and laser engraver hosts
+        // (the assembly line is a multiblock and logs through the HV telemetry hatch instead).
+        TELEMETRY_ASSEMBLY_RECIPES = register("telemetry_assembly")
+                .setMaxIOSize(6, 3, 0, 0)
+                .setEUIO(IO.IN)
+                .prepareBuilder(builder -> builder.EUt(16).duration(200))
+                .setSlotOverlay(false, false, GuiTextures.CIRCUIT_OVERLAY)
+                .setSlotOverlay(true, false, GuiTextures.CIRCUIT_OVERLAY)
+                .setProgressBar(GuiTextures.PROGRESS_BAR_CIRCUIT, LEFT_TO_RIGHT)
+                .setSound(com.gregtechceu.gtceu.common.data.GTSoundEntries.ASSEMBLER);
+
         DATA_SCRUBBING_RECIPES = register("data_scrubbing", "multiblock")
                 .setMaxIOSize(4, 3, 2, 0)
                 .setEUIO(IO.IN)
@@ -105,9 +129,10 @@ public final class HyperClusterRecipeTypes {
                 .setSound(HyperClusterSounds.LASER_BURN);
 
         // 0.2.1 — red-team sandbox: corrupted noise as adversarial samples validates ordinary
-        // edge chips into aligned ones.
+        // edge chips into aligned ones. 0.6.6 also hosts the dataset cleanse, the LoRA patch, the
+        // weight certification and the jailbreak-mining rounds (four inputs with a patch card).
         RED_TEAM_TESTING_RECIPES = register("red_team_testing", "multiblock")
-                .setMaxIOSize(3, 2, 0, 0)
+                .setMaxIOSize(4, 3, 0, 0)
                 .setEUIO(IO.IN)
                 .prepareBuilder(builder -> builder.EUt(GTValues.V[GTValues.EV]).duration(150))
                 .setSlotOverlay(false, false, GuiTextures.PATTERN_OVERLAY)

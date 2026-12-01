@@ -1,0 +1,39 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "gtceu:machine",
+  "machine": "hypercluster:iv_telemetry_laser_engraver",
+  "variants": {
+    "recipe_logic_status=idle": {
+      "model": {
+        "parent": "gtceu:block/casings/voltage/iv",
+        "textures": {
+          "overlay_front": "hypercluster:block/machines/iv_telemetry_laser_engraver/overlay_front"
+        }
+      }
+    },
+    "recipe_logic_status=suspend": {
+      "model": {
+        "parent": "gtceu:block/casings/voltage/iv",
+        "textures": {
+          "overlay_front": "hypercluster:block/machines/iv_telemetry_laser_engraver/overlay_front"
+        }
+      }
+    },
+    "recipe_logic_status=waiting": {
+      "model": {
+        "parent": "gtceu:block/casings/voltage/iv",
+        "textures": {
+          "overlay_front": "hypercluster:block/machines/iv_telemetry_laser_engraver/overlay_front_active"
+        }
+      }
+    },
+    "recipe_logic_status=working": {
+      "model": {
+        "parent": "gtceu:block/casings/voltage/iv",
+        "textures": {
+          "overlay_front": "hypercluster:block/machines/iv_telemetry_laser_engraver/overlay_front_active"
+        }
+      }
+    }
+  }
+}

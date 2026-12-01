@@ -1,0 +1,17 @@
+{
+  "name": "0.6.6 · VRAM Reservation (No Overselling)",
+  "category": "hypercluster:06_topology",
+  "icon": "hypercluster:vram_storage_rack",
+  "sortnum": 3,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Before 0.6.6 the pretraining cluster and the MoE router only asked whether the pool was big enough: two machines sharing one pool each saw the full capacity and the same terabytes were sold twice.$(br2)Every consumer now $(bold)reserves$() its TB in the $(bold)connected memory cabinets$(): the reservation is booked in the cabinet's persisted ledger, and every other machine only sees the remainder."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Reserve, OOM and release",
+      "text": "$(li)Pretraining cluster: reserves when the run starts (the trained model's footprint, 96 TB floor) and releases when the weights are written out.$(li)MoE router: reserves the whole deployment (weights + effective LoRAs + DeepThink) as soon as it starts LOADING, and re-settles when cards change.$(br2)Not enough headroom → $(bold)OOM$(), never a degraded run.$(li)$(bold)Stopping$() (soft mallet) releases at once.$(li)$(bold)Breaking$() the structure, chunk unload, pulling the card or an eviction releases too.$(li)Pulling HBM modules shrinks the ledger to the installed capacity — a cabinet never promises more than it holds."
+    }
+  ]
+}
