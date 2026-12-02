@@ -82,6 +82,16 @@
 
 - 自定义机器界面复用 `MachineUi`。多方块的 `DISPLAY` 只包含带裁剪的可滚动状态文本，物品槽、按钮和固定宽度标签放入独立操作区。`MachineUiTests` 在 `runGametest` 中直接构造四台机器的页面，检查控件包围盒、最小 3 px 间距和单格仓室的居中对齐。更新标签时也用 Xvfb 检查客户端字体的实际宽度。
 
+## 0.6.7 卫星站存取修复 + 混合云推理（2026-12-02，0.6.7）
+
+- **LDLib 按钮回调双侧触发（长期有效）**：`ButtonWidget` 的 `mouseClicked` 先在**客户端**直接调用 `onPressCallback`（此时 `ClickData.isRemote == true`），随后 `writeClientAction(1, …)` 把同一个动作发给服务端，服务端 `handleClientAction` 再调一次（`isRemote == false`）。`SwitchWidget`/`ToggleButtonWidget`（`onPressCallback(BiConsumer<ClickData,Boolean>)`）同理。因此**任何设置类/账本类按钮回调都必须 `if (!click.isRemote)`**——0.6.6 卫星站的存/取缺这一层，客户端把 `ClientLevel` 强转 `ServerLevel` 直接 `ClassCastException` 闪退。统一入口：`MachineUi.runOnServer(click, action)`。
+- **原地改 ItemStack NBT 不会通知槽位**：`TokenCreditCardItem.setValue(stack, …)` 只改 NBT，槽位既不触发 `onContentsChanged` 也不会标脏；写入后必须 `setStackInSlot(0, stack)` + `markDirty()`，否则存档/同步可能保留旧值（吞 Token）。
+- **`ClickData` 在依赖图里有两套构造器**：编译期可见 `public ClickData()`，运行期（LDLib 1.0.40.b 的 transformed jar）可能只有 `private ClickData(int,boolean,boolean,boolean)` → `new ClickData()` 会 `NoSuchMethodError`。GameTest 构造它一律走反射，先试 4 参私有构造，再退回无参 + 反射写 `isRemote`。
+- **卫星站结构底座的「护圈」必须放行光学管道**：`api_satellite_station` 的 y=0 是 3×3 机座 + 一圈 1 格护圈（原为纯 `#` 空气）。物理光缆要从护圈进入机座，因此护圈字符 `c` 的谓词是 `Predicates.air().or(blocks(GTBlocks.OPTICAL_PIPES[0]))`——否则管道挡住 `#` 空气，地面站永远无法成型。
+- **混合云推理约定**：一批 `HybridCloudInference.BATCH_TICKS = 40` 个工作 tick；价格 = 地面站 `CloudPricing.taskPrice(模型单价, 档位, 缓存, 批处理, 海拔) × AIModels.weatherAttenuation`；订单 `hold → settle`（覆盖耗尽）或 `hold → release + 按已跑 tick debit`（中断）。**批次持有期间的状态判定必须传 `holdingBatch = true`**，否则自持的那一个会话会被自己算成 429（Tier 1 账号恰好只有 1 个并发位）→ 刚买的批次下一 tick 就自锁。
+- **`IndustrialInference.plan` 的云端分支**：`cloudModel != null` 时即使没插芯片/LoRA 也给 25% 折扣 + 模型自带的副产加成（`cloudChance`：MAX_REAGENT_SAVING 200% / CHEM_NOISE_SUPPRESSION 150% / 其余 125%）；`modifyRecipe` 只**标记**配方，CWU/t tick 输入由宿主定义已安装的 recipe modifier 追加，GameTest 断言折扣时要 `getRecipeModifier().applyModifier(...)` 后比较（原版多方块本身会超频，直接和裸配方比会得出「更贵」的错觉）。
+- **runGametest 119/119**（0.6.6 的 114 + `HybridCloudTests` 5）。
+
 ## 环境注意事项
 
 - `run/server/eula.txt` 从未置 true（P00 当时 runServer 实际在 EULA 检查处退出）；`run/gametest/eula.txt` 已按 README 流程置 true。

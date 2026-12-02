@@ -20,10 +20,13 @@ import dev.hypercluster.common.item.HyperClusterItems;
 import dev.hypercluster.common.item.LoraCardItem;
 import dev.hypercluster.common.machine.TelemetrySettlement;
 import dev.hypercluster.common.machine.model.MoeRouterRackMachine;
+import dev.hypercluster.common.model.AIModelDefinition;
 import dev.hypercluster.common.model.AIModels;
 
 import java.util.ArrayList;
 import java.util.List;
+
+import javax.annotation.Nullable;
 
 /** Keeps the vanilla modifier's overclocks and parallels, then applies the hatch's inference plan. */
 public final class IndustrialInference {
@@ -32,6 +35,11 @@ public final class IndustrialInference {
 
     /** Chance code that forces probability by-products to 100% (a charged DeepThink router). */
     public static final int FORCE_CHANCE = 511;
+
+    /** By-product chance (percent) a rented closed-source model adds: base / good / best. */
+    public static final int CLOUD_CHANCE_BASE = 125;
+    public static final int CLOUD_CHANCE_GOOD = 150;
+    public static final int CLOUD_CHANCE_BEST = 200;
 
     /** A backdoored LoRA leaks one corrupted noise per this many boosted batches (少量噪点). */
     public static final int BACKDOOR_NOISE_ONE_IN = 20;
@@ -95,7 +103,8 @@ public final class IndustrialInference {
         }
     }
 
-    static boolean hasPlan(GTRecipe recipe) {
+    /** True when the recipe carries an industrial inference plan (0.6.7: also hybrid-cloud plans). */
+    public static boolean hasPlan(GTRecipe recipe) {
         return recipe.data.contains(PLAN_KEY);
     }
 
@@ -115,9 +124,15 @@ public final class IndustrialInference {
      * The plan a hatch's card earns for {@code recipe}: the domain decides which chip or LoRA
      * counts, a LoRA's rank / merge / backdoor scale the by-product chance, and an online charged
      * DeepSeek Pro router forces probability by-products to 100%. {@code null} when nothing applies.
+     *
+     * <p>
+     * 0.6.7 · {@code cloudModel} is the closed-source model a hybrid-cloud uplink is dialling, or
+     * null when the hatch is running on the room's own silicon. A cloud model <b>does not need a
+     * card</b>: it contributes the base discount and its own by-product quality, which is the whole
+     * point of renting one — a room with no spare VRAM still gets 降耗电 / 概率副产提升 / 免维护.
      */
     static Plan plan(WorkableElectricMultiblockMachine host, GTRecipe recipe, ItemStack card,
-                     List<MoeRouterRackMachine> routers) {
+                     List<MoeRouterRackMachine> routers, @Nullable AIModelDefinition cloudModel) {
         TelemetryDomain domain = TelemetryDomain.byId(TelemetrySettlement.domainOf(recipe.getType()));
         if (domain == null) {
             return null;
@@ -125,7 +140,7 @@ public final class IndustrialInference {
         boolean lora = card.getItem() instanceof LoraCardItem && LoraCardItem.covers(card, domain.id());
         boolean aligned = card.is(domain.alignedChip());
         boolean ordinary = card.is(domain.edgeChip());
-        if (!ordinary && !aligned && !lora && routers.isEmpty()) {
+        if (!ordinary && !aligned && !lora && routers.isEmpty() && cloudModel == null) {
             return null;
         }
         boolean deepThink = routers.stream().anyMatch(router -> router.isDeepThink() &&
@@ -134,10 +149,30 @@ public final class IndustrialInference {
         int scale = 1 << Math.max(0, host.getTier() - GTValues.IV);
         int discount = aligned ? 50 : backdoor && !deepThink ? BACKDOOR_DISCOUNT : 25;
         int chance = lora ? LoraCardItem.chancePercent(card) : 0;
+        if (cloudModel != null) {
+            // Rented inference keeps at least the ordinary 25% saving: a backdoored LoRA's leaked
+            // power draw is repaired by the model, and the model adds its own by-product quality.
+            discount = Math.max(discount, 25);
+            chance = Math.max(chance, cloudChance(cloudModel));
+        }
         if (deepThink) {
             chance = FORCE_CHANCE;
         }
         return new Plan((aligned ? 8 : 2) * scale, discount, chance, backdoor);
+    }
+
+    /** By-product chance a rented closed-source model contributes, in percent. */
+    public static int cloudChance(@Nullable AIModelDefinition model) {
+        if (model == null) {
+            return 0;
+        }
+        if (model.has(AIModelDefinition.Trait.MAX_REAGENT_SAVING)) {
+            return CLOUD_CHANCE_BEST;
+        }
+        if (model.has(AIModelDefinition.Trait.CHEM_NOISE_SUPPRESSION)) {
+            return CLOUD_CHANCE_GOOD;
+        }
+        return CLOUD_CHANCE_BASE;
     }
 
     private static GTRecipe applyPlan(GTRecipe recipe, int plan) {

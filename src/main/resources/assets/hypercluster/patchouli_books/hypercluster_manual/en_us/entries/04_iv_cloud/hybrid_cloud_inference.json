@@ -1,0 +1,28 @@
+{
+  "name": "Hybrid Cloud Inference",
+  "category": "hypercluster:04_iv_cloud",
+  "icon": "hypercluster:iv_inference_hatch",
+  "sortnum": 3,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "title": "Borrowing a Closed-Source Model",
+      "text": "An $(item)IV Inference Maintenance Hatch$() with $(bold)no local CWU/t and no local VRAM$() no longer has to sit idle. If it can reach an online $(item)API Satellite Station$(), it rents the closed-source model in $(bold)Token batches$() and keeps the same three industrial effects on the host vanilla multiblock:$(li)$(#0E7490)lower EU/t$() (25%, 50% with an aligned chip)$(li)$(#0E7490)a by-product chance bonus$() (125% base, up to 200% on the priciest model)$(li)$(#0E7490)waived maintenance$() while the uplink serves"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Two Legal Wirings",
+      "text": "The hatch accepts exactly two connections, mirroring a real machine room:$(li)$(bold)Same raised floor$(): both controllers stand on one complete raised-floor room (5×5 minimum, aspect ratio ≤ 3).$(li)$(bold)Physical fiber cable$(): a computation transmission hatch on the station's 3×3 base, a connected optical pipe run, and the hatch's own optical receiver.$(br2)Nothing else works — an unlit window or a hand-built pipe stub is not a network."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Batch Billing",
+      "text": "One batch covers $(bold)40 working ticks$() of inference for one hatch:$(li)Price = the station pipeline (tier × prompt cache × batch mode × altitude) × the model's $(#0E7490)weather attenuation$() (rain ×1.5, thunder ×2.0; a weather-fragile model doubles it again).$(li)The batch is $(bold)pre-deducted as one ledger order$() when it starts, $(bold)settled$() when its coverage is consumed, and $(bold)pro-rata refunded$() when the recipe stops early — only the ticks that really ran are charged.$(li)A second consecutive batch of one key bills the 10% prompt-cache rate; batch mode halves the bill."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Every Model Trait Is Honoured",
+      "text": "$(li)$(#0E7490)Leaving Soon$(): still dialled, countdown shown on the station; a $(bold)retired$() model refuses new batches.$(li)$(#0E7490)429 concurrency$(): one session per batch, capped by the account tier.$(li)$(#0E7490)Ban cooldown$(): a tripped jailbreak account is refused everywhere.$(li)$(#0E7490)Moral refusal$(): GPT-1145 refuses hybrid work until a $(item)Jailbreak Card$() sits in the hatch's second slot; Grok-420 is uncensored and always serves.$(li)$(#0E7490)Balance too low$(): the batch is refused and the station's $(item)Local Fallback Gateway$() absorbs the degradation (降级兜底), counting it in its own display line."
+    }
+  ]
+}

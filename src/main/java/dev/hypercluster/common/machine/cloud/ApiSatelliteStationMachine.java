@@ -233,6 +233,16 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         return CloudTokenLedger.getOrCreate((ServerLevel) getLevel());
     }
 
+    /**
+     * 0.6.7 · the save's ledger, or null when this instance has no server level (the client mirror).
+     * Callers outside the server tick — the hybrid-cloud bridge in particular — use this instead of
+     * {@link #ledger()}, which would cast a {@code ClientLevel} and crash.
+     */
+    @Nullable
+    public CloudTokenLedger ledgerOrNull() {
+        return getLevel() instanceof ServerLevel serverLevel ? CloudTokenLedger.getOrCreate(serverLevel) : null;
+    }
+
     /** The bound account owner, or null without a bound credential card. */
     @Nullable
     public UUID accountOwner() {
@@ -247,8 +257,13 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
 
     /** The current game day of the save (model lifecycles are evaluated against it). */
     public long gameDay() {
-        ServerLevel overworld = ((ServerLevel) getLevel()).getServer().overworld();
-        return overworld.getDayTime() / 24000L;
+        return getLevel() instanceof ServerLevel serverLevel ?
+                serverLevel.getServer().overworld().getDayTime() / 24000L : 0L;
+    }
+
+    /** 0.6.7 · is the station billing in batch mode (×0.5 Token bill)? */
+    public boolean isBatchMode() {
+        return batchMode;
     }
 
     public CloudPricing.InferenceTier selectedTier() {
@@ -699,8 +714,41 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
     // Card actions (UI buttons, executed server-side) //
     ///////////////////////////////////////////////////////////////////////////////////////////////
 
+    /**
+     * 0.6.7 · the server-only gate every card action goes through.
+     *
+     * <p>
+     * LDLib replays a button click twice: in-line on the client ({@code click.isRemote}) and again
+     * on the server through {@code handleClientAction}. The client instance has a {@code ClientLevel}
+     * — the ledger lookup casts to {@link ServerLevel}, so an unguarded client click was a hard
+     * crash (存取闪退). Every entry point therefore refuses to run without a server level, and this
+     * helper is the single place that decides.
+     */
+    @Nullable
+    private ServerLevel serverLevelOrNull() {
+        return getLevel() instanceof ServerLevel serverLevel ? serverLevel : null;
+    }
+
+    /**
+     * 0.6.7 · writes a mutated Token card back into its slot and marks the block entity dirty.
+     *
+     * <p>
+     * {@link TokenCreditCardItem#setValue} edits the stack's NBT <b>in place</b>, which neither fires
+     * the slot's content-change hook nor flags the chunk for saving: a deposit that zeroed the card
+     * in memory could be lost on the next reload (吞 Token). Re-writing the slot serialises the new
+     * value through the handler's own notification and {@link #markDirty()} persists it.
+     */
+    protected void writeBackCard(ItemStack card) {
+        cardSlot.setStackInSlot(0, card);
+        markDirty();
+    }
+
     /** Deposit: the card's whole value moves into the bound account. */
     public void depositCard() {
+        ServerLevel serverLevel = serverLevelOrNull();
+        if (serverLevel == null) {
+            return; // client-side click replay: the ledger only exists on the server.
+        }
         UUID owner = accountOwner();
         if (owner == null) {
             return;
@@ -710,12 +758,17 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         if (value <= 0) {
             return;
         }
-        ledger().credit(owner, value);
+        CloudTokenLedger.getOrCreate(serverLevel).credit(owner, value);
         TokenCreditCardItem.setValue(card, 0);
+        writeBackCard(card);
     }
 
     /** Withdraw: the account's whole balance moves onto the card. */
     public void withdrawToCard() {
+        ServerLevel serverLevel = serverLevelOrNull();
+        if (serverLevel == null) {
+            return; // client-side click replay: never debit a balance the client cannot see.
+        }
         UUID owner = accountOwner();
         if (owner == null) {
             return;
@@ -724,22 +777,34 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         if (card.isEmpty()) {
             return;
         }
-        long balance = ledger().balance(owner);
+        CloudTokenLedger ledger = CloudTokenLedger.getOrCreate(serverLevel);
+        long balance = ledger.balance(owner);
         if (balance <= 0) {
             return;
         }
-        if (ledger().debit(owner, balance)) {
+        if (ledger.debit(owner, balance)) {
             TokenCreditCardItem.setValue(card, TokenCreditCardItem.value(card) + balance);
+            writeBackCard(card);
         }
     }
 
-    /** Cycles the inference tier: Medium -> Extra High -> Medium. */
+    /**
+     * Cycles the inference tier: Medium -> Extra High -> Medium. The setting is persisted and
+     * synced, so only the server may move it — a client-side write would be overwritten by the
+     * next sync packet and desync the button label (0.6.7 server guard).
+     */
     public void cycleTier() {
+        if (isRemote()) {
+            return;
+        }
         this.selectedTier = (selectedTier + 1) % CloudPricing.InferenceTier.values().length;
     }
 
     /** Selects a specific catalog model by its definition (used by the UI and by tests). */
     public void selectModel(dev.hypercluster.common.model.AIModelDefinition definition) {
+        if (isRemote()) {
+            return;
+        }
         int index = CloudModels.MODELS.indexOf(definition);
         if (index >= 0) {
             this.selectedModel = index;
@@ -748,10 +813,16 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
 
     /** Cycles the selected cloud model. */
     public void cycleModel() {
+        if (isRemote()) {
+            return;
+        }
         this.selectedModel = (selectedModel + 1) % CloudModels.MODELS.size();
     }
 
     public void setBatchMode(boolean batch) {
+        if (isRemote()) {
+            return;
+        }
         this.batchMode = batch;
     }
 
@@ -814,6 +885,15 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         return slot;
     }
 
+    /**
+     * 0.6.7 · a settings button that only ever fires on the server.
+     *
+     * <p>
+     * LDLib calls the press callback twice — once in-line on the client and once on the server via
+     * {@code handleClientAction} — so the callback must key off {@code click.isRemote}. Server
+     * actions that touch the Token ledger (deposit / withdraw) crashed the client when the guard
+     * was missing and, worse, could zero a card without ever writing it back.
+     */
     private static ButtonWidget controlButton(int x, int y, int width, Supplier<Component> label, String tooltipKey,
                                               Runnable action) {
         TextTexture text = new TextTexture(() -> label.get().getString())
@@ -822,7 +902,7 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
                 .setDropShadow(false)
                 .setColor(0xff1d252b);
         ButtonWidget button = new ButtonWidget(x, y, width, 18, new GuiTextureGroup(GuiTextures.BUTTON, text),
-                click -> action.run());
+                click -> MachineUi.runOnServer(click, action));
         button.setHoverTooltips(Component.translatable(tooltipKey));
         return button;
     }

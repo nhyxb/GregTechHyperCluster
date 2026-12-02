@@ -224,7 +224,14 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         return deepThink;
     }
 
+    /**
+     * 0.6.7 · server-only. The DeepThink switch is persisted and synced, and LDLib replays the
+     * toggle callback on both sides: a client-side write would be reverted by the next sync packet.
+     */
     public void setDeepThink(boolean value) {
+        if (isRemote()) {
+            return;
+        }
         this.deepThink = value;
     }
 
@@ -260,7 +267,11 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         return showScreen;
     }
 
+    /** 0.6.7 · server-only for the same reason as {@link #setDeepThink(boolean)}. */
     public void setShowScreen(boolean value) {
+        if (isRemote()) {
+            return;
+        }
         this.showScreen = value;
         updateScreenState();
     }

@@ -232,6 +232,39 @@ public final class HyperClusterMachines {
                 "Inference chip or LoRA");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.chip_slot",
                 "Domain chip or LoRA. Higher-tier hosts need more CWU/t.");
+        // 0.6.7 · hybrid cloud inference: the jailbreak column and the uplink status lines.
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.label.jailbreak",
+                "Jailbreak");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.jailbreak_slot",
+                "Jailbreak card: unlocks a morally refusing closed-source model (GPT-1145) for hybrid batches.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.none",
+                "Cloud: no uplink resolved yet.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.linked",
+                "Cloud: linked.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.no_link",
+                "Cloud: no station on the raised floor or on a fiber cable.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.no_account",
+                "Cloud %s (%s): the station has no API credential card.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.banned",
+                "Cloud %s (%s): 429 ban cooldown — the account is blocked.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.rate_limited_429",
+                "Cloud %s (%s): 429 concurrency ceiling reached.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.model_retired",
+                "Cloud %s (%s): model retired (past its Leaving Soon countdown).");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.refused",
+                "Cloud %s (%s): the model morally refuses — insert a jailbreak card.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.insufficient_funds",
+                "Cloud %s (%s): not enough Tokens for one batch.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.sky_blocked",
+                "Cloud %s (%s): the station's feed horn is occluded.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.route.floor",
+                "raised floor");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.route.cable",
+                "fiber cable");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_inference_hatch.cloud.serving",
+                "Cloud %s via %s: %s batches, %s ticks covered");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.local_fallback_gateway.hybrid",
+                "Hybrid fallbacks absorbed: %s");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.precision_crac.tooltip",
                 "Precision CRAC: a running unit within 8 blocks upgrades a compute rack room to Tier II (PUE 1.45).");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.precision_crac.running",
@@ -622,8 +655,10 @@ public final class HyperClusterMachines {
                 .recipeType(GTRecipeTypes.DUMMY_RECIPES)
                 .appearanceBlock(HyperClusterBlocks.SATELLITE_DISH_FRAME)
                 .pattern(definition -> FactoryBlockPattern.start(RIGHT, BACK, UP)
-                        // y=0: 3×3 hatch platform. The 'T' truss above it is structural frame only.
-                        .aisle("#####", "#FSF#", "#FFF#", "#FFF#", "#####")
+                        // y=0: 3×3 hatch platform. Its one-block apron ('c') is air by default and
+                        // also accepts an optical pipe, so a physical fiber run can reach a
+                        // computation transmission hatch bolted onto the base (0.6.7 混合云光缆).
+                        .aisle("ccccc", "cFSFc", "cFFFc", "cFFFc", "ccccc")
                         .aisle("#####", "##T##", "#TTT#", "##T##", "#####")
                         // y=2..4: the reflector opens upward. Four radial arms support its steps.
                         .aisle("#####", "##T##", "#TPT#", "##T##", "#####")
@@ -640,7 +675,14 @@ public final class HyperClusterMachines {
                                 .or(Predicates.abilities(
                                         HyperClusterPartAbilities.LOCAL_FALLBACK_GATEWAY)
                                         .setMinGlobalLimited(0).setMaxGlobalLimited(1))
+                                // 0.6.7 · the physical fiber uplink: a computation transmission
+                                // hatch on the frame lets an IV inference hatch at the far end of
+                                // an optical cable rent this station's closed-source models.
+                                .or(Predicates.abilities(PartAbility.COMPUTATION_DATA_TRANSMISSION)
+                                        .setMinGlobalLimited(0).setMaxGlobalLimited(1))
                                 .or(Predicates.autoAbilities(true, false, false)))
+                        .where('c', Predicates.air()
+                                .or(Predicates.blocks(GTBlocks.OPTICAL_PIPES[0].get())))
                         .where('P', Predicates.blocks(HyperClusterBlocks.SATELLITE_DISH_PANEL.get()))
                         .where('H', Predicates.blocks(HyperClusterBlocks.SATELLITE_FEED_HORN.get()))
                         .where('#', Predicates.air())

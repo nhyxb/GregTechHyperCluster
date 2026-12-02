@@ -130,6 +130,40 @@ public final class DatacenterOpticalNetwork {
         return List.copyOf(routers);
     }
 
+    /**
+     * 0.6.7 · controllers of {@code type} reachable from {@code machine} over a <b>physical
+     * optical cable</b>: a receiver hatch of this machine, a connected optical pipe run, and a
+     * transmission hatch on the far structure — recursively through forwarding fabric switches.
+     *
+     * <p>
+     * This is the wired counterpart of {@link DatacenterFloorNetwork#adjacentMembers}: the raised
+     * floor connects machines that share one room, a cable connects machines that do not.
+     */
+    public static <T extends MultiblockControllerMachine> List<T> cableLinked(MultiblockControllerMachine machine,
+                                                                              Class<T> type) {
+        Set<T> found = new LinkedHashSet<>();
+        collectCableLinked(machine, type, found, new LinkedHashSet<>());
+        return List.copyOf(found);
+    }
+
+    private static <T extends MultiblockControllerMachine> void collectCableLinked(MultiblockControllerMachine machine,
+                                                                                   Class<T> type, Set<T> found,
+                                                                                   Set<MultiblockControllerMachine> visited) {
+        if (!machine.isFormed() || !visited.add(machine)) {
+            return;
+        }
+        for (Link link : opticalInputs(machine)) {
+            if (type.isInstance(link.source())) {
+                T match = type.cast(link.source());
+                if (match.isFormed()) {
+                    found.add(match);
+                }
+            } else if (link.source() instanceof OpticalFabricSwitchMachine fabric && fabric.canForward()) {
+                collectCableLinked(fabric, type, found, visited);
+            }
+        }
+    }
+
     private static void collectRouters(MultiblockControllerMachine machine, Set<MoeRouterRackMachine> routers,
                                        Set<MultiblockControllerMachine> visited) {
         if (!visited.add(machine)) {

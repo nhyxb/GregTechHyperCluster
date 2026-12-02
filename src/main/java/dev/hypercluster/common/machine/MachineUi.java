@@ -6,6 +6,7 @@ import com.gregtechceu.gtceu.api.machine.feature.multiblock.IDisplayUIMachine;
 import com.lowdragmc.lowdraglib.gui.texture.GuiTextureGroup;
 import com.lowdragmc.lowdraglib.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib.gui.texture.TextTexture;
+import com.lowdragmc.lowdraglib.gui.util.ClickData;
 import com.lowdragmc.lowdraglib.gui.widget.ButtonWidget;
 import com.lowdragmc.lowdraglib.gui.widget.ComponentPanelWidget;
 import com.lowdragmc.lowdraglib.gui.widget.DraggableScrollableWidgetGroup;
@@ -72,7 +73,15 @@ public final class MachineUi {
                 .setColor(0xff1d252b));
     }
 
-    /** A flat 18 px settings button whose rolling label is read live, used for per-machine options. */
+    /**
+     * A flat 18 px settings button whose rolling label is read live, used for per-machine options.
+     *
+     * <p>
+     * 0.6.7 · the press callback is server-only. LDLib fires it twice — in-line on the client with
+     * {@code click.isRemote} set, then again on the server through {@code handleClientAction} — so
+     * without this guard a settings action would run against client-side state and be silently
+     * reverted by the next sync, or crash outright when it touches server-only data.
+     */
     public static ButtonWidget button(int x, int y, int width, Supplier<Component> label, String tooltipKey,
                                       Runnable action) {
         TextTexture text = new TextTexture(() -> label.get().getString())
@@ -81,8 +90,24 @@ public final class MachineUi {
                 .setDropShadow(false)
                 .setColor(0xff1d252b);
         ButtonWidget button = new ButtonWidget(x, y, width, 18, new GuiTextureGroup(GuiTextures.BUTTON, text),
-                click -> action.run());
+                click -> runOnServer(click, action));
         button.setHoverTooltips(Component.translatable(tooltipKey));
         return button;
+    }
+
+    /**
+     * 0.6.7 · the single server-only gate every machine settings button shares.
+     *
+     * <p>
+     * LDLib fires a press callback twice: in-line on the client with {@link ClickData#isRemote} set,
+     * and again on the server through {@code handleClientAction} with {@code isRemote == false}.
+     * Only the server replay may touch persisted settings or the Token ledger — a client-side write
+     * is reverted by the next sync packet, and an action that reads server-only data (the cloud
+     * ledger) threw a {@code ClassCastException} on the client before this guard existed.
+     */
+    public static void runOnServer(ClickData click, Runnable action) {
+        if (!click.isRemote) {
+            action.run();
+        }
     }
 }

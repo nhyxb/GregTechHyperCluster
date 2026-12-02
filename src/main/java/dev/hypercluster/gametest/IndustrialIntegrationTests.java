@@ -356,7 +356,7 @@ public class IndustrialIntegrationTests {
         });
     }
 
-    private static GTRecipe sampleRecipe() {
+    static GTRecipe sampleRecipe() {
         return GTRecipeTypes.LARGE_CHEMICAL_RECIPES.recipeBuilder(HyperCluster.id("test_industrial_batch"))
                 .inputItems(new ItemStack(Items.IRON_INGOT))
                 .outputItems(new ItemStack(Items.GOLD_INGOT, 2))
@@ -364,7 +364,7 @@ public class IndustrialIntegrationTests {
                 .EUt(120).duration(128).buildRawRecipe();
     }
 
-    private static void power(EnergyHatchPartMachine hatch) {
+    static void power(EnergyHatchPartMachine hatch) {
         hatch.energyContainer.addEnergy(hatch.energyContainer.getEnergyCapacity());
     }
 
@@ -374,18 +374,18 @@ public class IndustrialIntegrationTests {
         }
     }
 
-    private static void form(GameTestHelper helper, WorkableElectricMultiblockMachine machine) {
+    static void form(GameTestHelper helper, WorkableElectricMultiblockMachine machine) {
         TopologyTests.ensureFormed(machine);
         helper.assertTrue(machine.isFormed(), "expected " + machine.getDefinition().getName() + " to form: " +
                 TopologyTests.multiblockError(machine));
     }
 
-    private record Lcr(WorkableElectricMultiblockMachine host, ItemBusPartMachine input, TelemetryHatchMachine firstBus,
-                       TelemetryHatchMachine secondBus, EnergyHatchPartMachine energy,
-                       IvInferenceHatchMachine inference,
-                       FluidHatchPartMachine fluidIn, FluidHatchPartMachine fluidOut) {}
+    record Lcr(WorkableElectricMultiblockMachine host, ItemBusPartMachine input, TelemetryHatchMachine firstBus,
+               TelemetryHatchMachine secondBus, EnergyHatchPartMachine energy,
+               IvInferenceHatchMachine inference,
+               FluidHatchPartMachine fluidIn, FluidHatchPartMachine fluidOut) {}
 
-    private static Lcr placeLcr(GameTestHelper helper, int x, int y, int z) {
+    static Lcr placeLcr(GameTestHelper helper, int x, int y, int z) {
         var origin = new BlockPos(x, y, z);
         for (int dx = 0; dx < 3; dx++) {
             for (int dy = 0; dy < 3; dy++) {
@@ -414,7 +414,7 @@ public class IndustrialIntegrationTests {
         return new Lcr(host, input, first, second, energy, inference, fluidIn, fluidOut);
     }
 
-    private static <T> T place(GameTestHelper helper, BlockPos pos, MachineDefinition definition, Class<T> type) {
+    static <T> T place(GameTestHelper helper, BlockPos pos, MachineDefinition definition, Class<T> type) {
         helper.setBlock(pos, definition.getBlock().defaultBlockState());
         return type.cast(((IMachineBlockEntity) helper.getBlockEntity(pos)).getMetaMachine());
     }

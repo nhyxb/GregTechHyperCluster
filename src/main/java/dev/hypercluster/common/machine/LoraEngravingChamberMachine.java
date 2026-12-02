@@ -116,21 +116,38 @@ public class LoraEngravingChamberMachine extends WorkableElectricMultiblockMachi
         return Math.max(LoraCardItem.RANK_LOW, Math.min(LoraCardItem.RANK_HIGH, engraveRank));
     }
 
+    /**
+     * 0.6.7 · server-only. Both settings are persisted and synced — LDLib replays the cycle
+     * button's press callback on the client as well, and a client-side write would be reverted by
+     * the next sync packet while showing the operator a family the batch never used.
+     */
     public void setEngraveFamily(Family family) {
+        if (isRemote()) {
+            return;
+        }
         this.engraveFamily = family.ordinal();
     }
 
     /** Qwen → DeepSeek → GLM → Qwen. */
     public void cycleEngraveFamily() {
+        if (isRemote()) {
+            return;
+        }
         this.engraveFamily = (engraveFamily().ordinal() + 1) % Family.values().length;
     }
 
     public void setEngraveRank(int rank) {
+        if (isRemote()) {
+            return;
+        }
         this.engraveRank = Math.max(LoraCardItem.RANK_LOW, Math.min(LoraCardItem.RANK_HIGH, rank));
     }
 
     /** Low → mid → high → low. */
     public void cycleEngraveRank() {
+        if (isRemote()) {
+            return;
+        }
         this.engraveRank = engraveRank() >= LoraCardItem.RANK_HIGH ? LoraCardItem.RANK_LOW : engraveRank() + 1;
     }
 
