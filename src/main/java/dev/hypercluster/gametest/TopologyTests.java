@@ -509,6 +509,8 @@ public class TopologyTests {
                 "96x96 texture must resolve to 1 static frame");
         helper.assertTrue(MoeScreenRender.frameCountFromDimensions(96, 768) == 8,
                 "96x768 texture must resolve to 8 vertical frames");
+        helper.assertTrue(MoeScreenRender.frameCountFromDimensions(96, 3072) == 32,
+                "96x3072 texture must resolve to 32 vertical frames");
         helper.assertTrue(MoeScreenRender.frameCountFromDimensions(96, 100) == 1,
                 "non-multiple height must safely fall back to 1 frame");
         helper.assertTrue(MoeScreenRender.frameCountFromDimensions(0, 96) == 1,
@@ -520,15 +522,18 @@ public class TopologyTests {
         helper.assertTrue(MoeScreenRender.vTop(0, 1) == 0.0F && MoeScreenRender.vBottom(0, 1) == 1.0F,
                 "1-frame UV must span full [0.0, 1.0]");
 
-        // Verify 8-frame game-time slicing and wraparound.
+        // Verify 32-frame game-time slicing and wraparound (plus 8-frame UV math).
         int step = MoeScreenRender.TICKS_PER_FRAME;
-        helper.assertTrue(MoeScreenRender.frameIndexForTick(0L, 8) == 0, "tick 0 -> frame 0");
-        helper.assertTrue(MoeScreenRender.frameIndexForTick(step - 1L, 8) == 0, "last tick of frame 0");
-        helper.assertTrue(MoeScreenRender.frameIndexForTick(step, 8) == 1, "step -> frame 1");
-        helper.assertTrue(MoeScreenRender.frameIndexForTick(7L * step, 8) == 7, "7*step -> frame 7");
-        helper.assertTrue(MoeScreenRender.frameIndexForTick(8L * step, 8) == 0, "8*step wraps to frame 0");
-        helper.assertTrue(Math.abs(MoeScreenRender.vTop(2, 8) - 0.25F) < 1e-6F, "frame 2 vTop == 0.25");
-        helper.assertTrue(Math.abs(MoeScreenRender.vBottom(2, 8) - 0.375F) < 1e-6F, "frame 2 vBottom == 0.375");
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(0L, 32) == 0, "tick 0 -> frame 0");
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(step - 1L, 32) == 0, "last tick of frame 0");
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(step, 32) == 1, "step -> frame 1");
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(28L * step, 32) == 28, "28*step -> blink frame 28");
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(31L * step, 32) == 31, "31*step -> frame 31");
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(32L * step, 32) == 0, "32*step wraps to frame 0");
+        helper.assertTrue(Math.abs(MoeScreenRender.vTop(2, 8) - 0.25F) < 1e-6F, "frame 2/8 vTop == 0.25");
+        helper.assertTrue(Math.abs(MoeScreenRender.vBottom(2, 8) - 0.375F) < 1e-6F, "frame 2/8 vBottom == 0.375");
+        helper.assertTrue(Math.abs(MoeScreenRender.vTop(8, 32) - 0.25F) < 1e-6F, "frame 8/32 vTop == 0.25");
+        helper.assertTrue(Math.abs(MoeScreenRender.vBottom(8, 32) - 0.28125F) < 1e-6F, "frame 8/32 vBottom == 0.28125");
 
         // Verify in-memory 96x96 PNG IHDR parsing (1-frame compatibility).
         byte[] staticPngHeader = ByteBuffer.allocate(24)
@@ -545,12 +550,12 @@ public class TopologyTests {
             helper.assertTrue(false, "failed reading synthetic 96x96 PNG header: " + e.getMessage());
         }
 
-        // Verify the shipped texture asset is a valid 8-frame vertical sheet (96x768).
+        // Verify the shipped texture asset is a valid 32-frame vertical sheet (96x3072).
         String texPath = "/assets/" + HyperCluster.MOD_ID + "/" + MoeScreenRender.TEXTURE.getPath();
         try (InputStream asset = HyperCluster.class.getResourceAsStream(texPath)) {
             helper.assertTrue(asset != null, "missing " + texPath + " on classpath");
-            helper.assertTrue(MoeScreenRender.readPngFrameCount(asset) == 8,
-                    texPath + " must be an 8-frame vertical sheet (96x768)");
+            helper.assertTrue(MoeScreenRender.readPngFrameCount(asset) == 32,
+                    texPath + " must be a 32-frame vertical sheet (96x3072)");
         } catch (Exception e) {
             helper.assertTrue(false, "failed reading " + texPath + ": " + e.getMessage());
         }
