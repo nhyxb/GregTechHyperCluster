@@ -62,6 +62,12 @@ public final class TrainingRating {
     /** The training domain of the chemical chain. */
     public static final String DOMAIN_CHEMICAL = "chemical";
 
+    /** 0.6.6 — the training domain of the metallurgy chain. */
+    public static final String DOMAIN_METALLURGY = "metallurgy";
+
+    /** 0.6.6 — the training domain of the assembly chain. */
+    public static final String DOMAIN_ASSEMBLY = "assembly";
+
     /** The only precision this version exports (the plan's fixed-weight template). */
     public static final String PRECISION = "fp16";
 
@@ -193,11 +199,21 @@ public final class TrainingRating {
      * Inverse-PUE: a cooler room (lower PUE) pays more per CWU/t for the same silicon.
      */
     public static long offloadTokensPerTick(int cwut, double pue) {
+        return offloadTokensPerTick(cwut, pue, dev.hypercluster.common.item.OpenWeightModuleItem.CERT_NONE);
+    }
+
+    /**
+     * 0.6.6 — the same payout scaled by the red-team certification of the model the room has
+     * resident (A/B/C, 0 = none): a certified model negotiates a higher unit price for the same
+     * silicon (等级越高单价越高).
+     */
+    public static long offloadTokensPerTick(int cwut, double pue, int certification) {
         if (cwut <= 0) {
             return 0L;
         }
         double coefficient = pue <= 0 ? 1.0 : (LiquidDatacenterRating.PUE_TIER_III / pue);
-        double tokens = cwut * OFFLOAD_TOKEN_PER_CWU * coefficient;
+        double tokens = cwut * OFFLOAD_TOKEN_PER_CWU * coefficient *
+                dev.hypercluster.common.cloud.CloudPricing.certificationMultiplier(certification);
         return Math.max(1L, Math.round(tokens));
     }
 

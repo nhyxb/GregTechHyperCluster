@@ -57,6 +57,17 @@ public class OpenWeightModuleItem extends Item {
     public static final String MODEL_TAG = "hc_model";
     /** 0.6.5 — the quantisation level the weights were exported at ({@code fp16}/{@code int8}). */
     public static final String QUANT_TAG = "hc_quant";
+    /** 0.6.6 — the red-team security certification ({@value #CERT_NONE} none / C / B / A). */
+    public static final String CERT_TAG = "hc_cert";
+
+    /** No red-team certification: the model may serve, at the base price. */
+    public static final int CERT_NONE = 0;
+    /** Certification C: one adversarial pass. */
+    public static final int CERT_C = 1;
+    /** Certification B: a thorough adversarial pass. */
+    public static final int CERT_B = 2;
+    /** Certification A: a strict audit on golden samples — the highest price tier. */
+    public static final int CERT_A = 3;
 
     /** The model id a pre-0.6.5 module (no {@value #MODEL_TAG}) is treated as. */
     public static final String LEGACY_MODEL_ID = "hypercluster:qwen_9187_pro_max_ultra";
@@ -154,6 +165,50 @@ public class OpenWeightModuleItem extends Item {
         return !QUANT_FP16.equals(quant(stack));
     }
 
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.6 — red-team security certification //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /** The module's red-team certification level, clamped to {@value #CERT_NONE}..{@value #CERT_A}. */
+    public static int cert(ItemStack stack) {
+        CompoundTag tag = stack.getTag();
+        return tag == null ? CERT_NONE : Math.max(CERT_NONE, Math.min(CERT_A, tag.getInt(CERT_TAG)));
+    }
+
+    /**
+     * A copy of {@code stack} certified at {@code level}. Certification never downgrades: a module
+     * that already carries a higher level keeps it.
+     */
+    public static ItemStack certify(ItemStack stack, int level) {
+        ItemStack copy = stack.copy();
+        copy.setCount(1);
+        int kept = Math.max(cert(copy), Math.max(CERT_NONE, Math.min(CERT_A, level)));
+        if (kept > CERT_NONE) {
+            copy.getOrCreateTag().putInt(CERT_TAG, kept);
+        }
+        return copy;
+    }
+
+    /** Translation key of a certification level's display name. */
+    public static String certKey(int level) {
+        return switch (Math.max(CERT_NONE, Math.min(CERT_A, level))) {
+            case CERT_A -> "hypercluster.cert.a";
+            case CERT_B -> "hypercluster.cert.b";
+            case CERT_C -> "hypercluster.cert.c";
+            default -> "hypercluster.cert.none";
+        };
+    }
+
+    /** Display colour of a certification level (A gold, B aqua, C green, none gray). */
+    public static ChatFormatting certColor(int level) {
+        return switch (Math.max(CERT_NONE, Math.min(CERT_A, level))) {
+            case CERT_A -> ChatFormatting.GOLD;
+            case CERT_B -> ChatFormatting.AQUA;
+            case CERT_C -> ChatFormatting.GREEN;
+            default -> ChatFormatting.GRAY;
+        };
+    }
+
     /** The module's training domain, or an empty string for an untagged stack. */
     public static String domain(ItemStack stack) {
         CompoundTag tag = stack.getTag();
@@ -196,6 +251,10 @@ public class OpenWeightModuleItem extends Item {
                 tooltip.add(Component.translatable("item.hypercluster.open_weight_module.quant",
                         quant(stack).toUpperCase(java.util.Locale.ROOT)).withStyle(ChatFormatting.GOLD));
             }
+            // 0.6.6: what a red-team audit made of these weights decides the API price tier.
+            tooltip.add(Component.translatable("item.hypercluster.open_weight_module.cert",
+                    Component.translatable(certKey(cert(stack))).withStyle(certColor(cert(stack))))
+                    .withStyle(ChatFormatting.GRAY));
         }
         tooltip.add(Component.translatable("item.hypercluster.open_weight_module.tooltip")
                 .withStyle(ChatFormatting.GRAY));

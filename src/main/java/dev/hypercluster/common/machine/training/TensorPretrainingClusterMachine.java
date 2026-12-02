@@ -25,6 +25,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
+import dev.hypercluster.common.data.TelemetryDomain;
 import dev.hypercluster.common.item.HyperClusterItems;
 import dev.hypercluster.common.item.OpenWeightModuleItem;
 import dev.hypercluster.common.machine.MachineUi;
@@ -32,10 +33,13 @@ import dev.hypercluster.common.machine.MultiblockItemBuses;
 import dev.hypercluster.common.machine.datacenter.DatacenterFloorNetwork;
 import dev.hypercluster.common.machine.datacenter.DatacenterOpticalNetwork;
 import dev.hypercluster.common.machine.datacenter.LiquidDatacenterRating;
+import dev.hypercluster.common.machine.datacenter.VramConsumer;
+import dev.hypercluster.common.machine.datacenter.VramLedger;
 import dev.hypercluster.common.machine.datacenter.VramStorageRackMachine;
 import dev.hypercluster.common.model.AIModelDefinition;
 import dev.hypercluster.common.model.AIModels;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -75,9 +79,17 @@ import javax.annotation.Nullable;
  * <b>No double-dip.</b> The CWU/t a run pulls is a real allocation against the host rack's
  * same-tick budget, so an offload node renting the same rack in the same tick cannot rent the
  * same computation twice.
+ *
+ * <p>
+ * <b>0.6.6 · no double-spend of memory either.</b> A run now <b>reserves</b> its TB in the
+ * connected memory cabinets for as long as it runs ({@link VramLedger}): two clusters (or a
+ * cluster and a MoE router) sharing one pool can no longer both start on the same terabytes.
+ * Pausing, tearing down, finishing or losing the structure releases the reservation at once;
+ * losing memory mid-run (cabinet dark, modules pulled) is an OOM that falls back to the last
+ * checkpoint.
  */
 public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockMachine
-                                             implements IMachineLife {
+                                             implements IMachineLife, VramConsumer {
 
     protected static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(
             TensorPretrainingClusterMachine.class, WorkableElectricMultiblockMachine.MANAGED_FIELD_HOLDER);
@@ -143,6 +155,12 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
     protected double progressPercent = 0;
 
     protected int jobVram = JOB_VRAM;
+    /**
+     * 0.6.6 · mirror of the memory cabinets this cluster reserved from, so the reservation can be
+     * released even after the structure broke. Written only by {@link VramLedger}.
+     */
+    @Persisted
+    protected final List<BlockPos> reservedVramRacks = new ArrayList<>();
     @javax.annotation.Nullable
     protected IMaintenanceMachine maintenance;
     @javax.annotation.Nullable
@@ -153,8 +171,8 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
     public TensorPretrainingClusterMachine(IMachineBlockEntity holder, Object... args) {
         super(holder, args);
         this.datasetSlot = new CustomItemStackHandler(1);
-        this.datasetSlot.setFilter(stack -> stack.is(HyperClusterItems.HIGH_PURITY_MINING_DATASET.get()) ||
-                stack.is(HyperClusterItems.HIGH_PURITY_CHEMICAL_DATASET.get()));
+        // 0.6.6: every domain's high-purity dataset trains (mining, chemical, metallurgy, assembly).
+        this.datasetSlot.setFilter(TelemetryDomain::isDataset);
     }
 
     @Override
@@ -221,6 +239,59 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         this.jobVram = Math.max(0, vram);
     }
 
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.6 · VRAM reservation (防双花) //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * TB the run must hold: while running, the footprint of the model being trained (the import
+     * bus circuit may change under a running job without resizing it); while idle, the next job's.
+     */
+    public int requiredVram() {
+        AIModelDefinition model = running ? AIModels.catalog().get(trainedModelId) : null;
+        return model != null ? TrainingRating.scaledJobVram(model) : getJobVram();
+    }
+
+    /** TB this cluster currently has reserved across its connected memory cabinets. */
+    public int reservedTerabytes() {
+        return VramLedger.heldBy(this);
+    }
+
+    @Override
+    public int vramDemandTb() {
+        return reservedVramRacks.isEmpty() ? 0 : requiredVram();
+    }
+
+    @Override
+    public int vramReservedTb() {
+        return reservedTerabytes();
+    }
+
+    @Override
+    public List<BlockPos> reservedVramRacks() {
+        return reservedVramRacks;
+    }
+
+    /** Gives every reserved terabyte back to the cabinets (停机 / 拆毁 / 完成). */
+    protected void releaseVram() {
+        VramLedger.release(this);
+    }
+
+    /**
+     * 0.6.6 · the run lost memory it had reserved (cabinet went dark, modules were pulled, the
+     * room changed). Nothing degrades silently: the run stops, rolls back to its last checkpoint
+     * and reports OOM until the terabytes can be reserved again.
+     */
+    protected void abortForOom() {
+        releaseVram();
+        this.progressTicks = savedProgressTicks();
+        this.progressPercent = Math.min(100.0, progressTicks * 100.0 / totalTicks);
+        this.onBackupPower = false;
+        this.running = false;
+        this.state = RunState.OOM;
+        updateRenderState();
+    }
+
     public boolean hasUpsCover() {
         return findCoveringUps() != null;
     }
@@ -266,11 +337,18 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
     @Override
     public void onUnload() {
         DatacenterFloorNetwork.detached(this);
+        releaseVram(); // 0.6.6: an unloaded cluster must not keep its terabytes locked
         super.onUnload();
         if (this.tickSubs != null) {
             this.tickSubs.unsubscribe();
             this.tickSubs = null;
         }
+    }
+
+    @Override
+    public void onMachineRemoved() {
+        releaseVram(); // 0.6.6: 拆毁 releases immediately
+        IMachineLife.super.onMachineRemoved();
     }
 
     protected void updateTickSubscription() {
@@ -345,7 +423,10 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         }
         // VRAM gate: an oversized job refuses to start (OOM) instead of degrading silently.
         // 0.6.5: the job's VRAM scales with the trained model (体量差异化), floor at 96 TB.
-        if (!LiquidDatacenterRating.fitsVram(hostVramCapacity(), TrainingRating.scaledJobVram(model))) {
+        // 0.6.6: the gate asks the ledger — what is left once every other consumer's reservation
+        // is booked (防双花).
+        int need = requiredVram();
+        if (VramLedger.headroomFor(this) < need) {
             state = RunState.OOM;
             return;
         }
@@ -361,8 +442,14 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
             state = RunState.LOW_POWER;
             return;
         }
-        this.domain = dataset.is(HyperClusterItems.HIGH_PURITY_MINING_DATASET.get()) ?
-                TrainingRating.DOMAIN_MINING : TrainingRating.DOMAIN_CHEMICAL;
+        // 0.6.6: really take the terabytes out of the connected cabinets. Same tick as the
+        // headroom check, so this can only be short if a cabinet changed in between.
+        if (!VramLedger.acquire(this, need)) {
+            state = RunState.OOM;
+            return;
+        }
+        TelemetryDomain trained = TelemetryDomain.ofDataset(dataset);
+        this.domain = trained == null ? TrainingRating.DOMAIN_MINING : trained.id();
         this.trainedModelId = model.id().toString();
         // Scale the run to the model's size (体量差异化): a 64 TB model trains 4x the 16 TB base.
         this.totalTicks = TrainingRating.scaledTrainingTicks(model);
@@ -400,6 +487,16 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
     protected void stepRun() {
         if (!recipeLogic.isWorkingEnabled()) {
             state = RunState.PAUSED;
+            // 0.6.6: 停机 gives the terabytes back. Whoever takes them meanwhile may leave this
+            // run waiting in OOM when it is switched on again — first come, first served.
+            releaseVram();
+            return;
+        }
+        // 0.6.6: hold the reservation for the whole run. A cabinet that went dark, lost modules
+        // or was reserved by somebody else while we were paused leaves the run short — an OOM.
+        int need = requiredVram();
+        if (vramReservedTb() < need && !VramLedger.acquire(this, need)) {
+            abortForOom();
             return;
         }
         if (!payPower()) {
@@ -421,7 +518,10 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
             this.checkpointPercent = TrainingRating.checkpointPercent(progressTicks, totalTicks);
         }
         if (progressTicks >= totalTicks) {
+            // The weights are written out: the memory they occupied is free from this tick on,
+            // even if the export bus is jammed and the module has to wait.
             this.outputPending = true;
+            releaseVram();
             finishRun();
             return;
         }
@@ -481,6 +581,7 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         this.onBackupPower = false;
         this.running = false;
         this.state = RunState.NO_POWER_CHECKPOINT_LOST;
+        releaseVram(); // 0.6.6: a stopped run holds no memory
         updateRenderState();
     }
 
@@ -509,10 +610,7 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         if (!datasetSlot.getStackInSlot(0).isEmpty()) {
             return datasetSlot.extractItem(0, 1, simulate);
         }
-        return MultiblockItemBuses.take(this,
-                stack -> stack.is(HyperClusterItems.HIGH_PURITY_MINING_DATASET.get()) ||
-                        stack.is(HyperClusterItems.HIGH_PURITY_CHEMICAL_DATASET.get()),
-                1, simulate);
+        return MultiblockItemBuses.take(this, TelemetryDomain::isDataset, 1, simulate);
     }
 
     public int hostVramCapacity() {
@@ -649,11 +747,13 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
                             Component.literal(String.valueOf(getCheckpointPercent()))
                                     .withStyle(ChatFormatting.YELLOW))
                             .withStyle(ChatFormatting.GRAY));
+                    // 0.6.6: what this run really holds vs. what the room still has free.
                     lines.add(Component.translatable(uiKey + "vram",
-                            Component.literal(String.valueOf(hostVramCapacity())).withStyle(ChatFormatting.AQUA),
-                            Component.literal(String.valueOf(
-                                    TrainingRating.scaledJobVram(TrainingRating
-                                            .trainingModelOfCircuit(selectedCircuit()))))
+                            Component.literal(String.valueOf(requiredVram())).withStyle(ChatFormatting.AQUA),
+                            Component.literal(String.valueOf(reservedTerabytes())).withStyle(ChatFormatting.GREEN))
+                            .withStyle(ChatFormatting.GRAY));
+                    lines.add(Component.translatable(uiKey + "vram_free",
+                            Component.literal(String.valueOf(VramLedger.poolFreeFor(this)))
                                     .withStyle(ChatFormatting.AQUA))
                             .withStyle(ChatFormatting.GRAY));
                     lines.add(Component.translatable(uiKey + "ups",

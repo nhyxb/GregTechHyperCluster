@@ -38,7 +38,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
-import dev.hypercluster.common.item.HyperClusterItems;
+import dev.hypercluster.common.data.TelemetryDomain;
+import dev.hypercluster.common.item.LoraCardItem;
 import dev.hypercluster.common.machine.MachineUi;
 import dev.hypercluster.common.machine.model.MoeRouterRackMachine;
 import dev.hypercluster.common.model.AIModels;
@@ -107,8 +108,8 @@ public class IvInferenceHatchMachine extends OpticalComputationHatchMachine
     public IvInferenceHatchMachine(IMachineBlockEntity holder, Object... args) {
         super(holder, false);
         this.chipSlot = new CustomItemStackHandler(1);
-        this.chipSlot.setFilter(stack -> isInferenceChip(stack) || stack.is(HyperClusterItems.MINING_LORA_CARD.get()) ||
-                stack.is(HyperClusterItems.CHEMICAL_LORA_CARD.get()));
+        // 0.6.6: every domain's edge chip and every LoRA card (four domains, merged cards included).
+        this.chipSlot.setFilter(stack -> isInferenceChip(stack) || stack.getItem() instanceof LoraCardItem);
     }
 
     @Override
@@ -156,21 +157,17 @@ public class IvInferenceHatchMachine extends OpticalComputationHatchMachine
                         new ArrayList<>()) >= demand;
     }
 
-    /** The existing domain edge chips (ordinary and red-team aligned) drive the hatch. */
+    /** Every domain's edge chips (ordinary and red-team aligned) drive the hatch. */
     public static boolean isInferenceChip(ItemStack stack) {
-        return stack.is(HyperClusterItems.MINING_EDGE_CHIP.get()) ||
-                stack.is(HyperClusterItems.CHEMICAL_EDGE_CHIP.get()) ||
-                stack.is(HyperClusterItems.ALIGNED_MINING_EDGE_CHIP.get()) ||
-                stack.is(HyperClusterItems.ALIGNED_CHEMICAL_EDGE_CHIP.get());
+        return TelemetryDomain.isEdgeChip(stack);
     }
 
-    /** CWU/t demand an inserted chip serves: 0 (none), 2 (ordinary) or 8 (aligned). */
+    /** CWU/t demand an inserted chip serves: 0 (none / LoRA), 2 (ordinary) or 8 (aligned). */
     public static int chipCapacity(ItemStack chip) {
-        if (chip.is(HyperClusterItems.ALIGNED_MINING_EDGE_CHIP.get()) ||
-                chip.is(HyperClusterItems.ALIGNED_CHEMICAL_EDGE_CHIP.get())) {
+        if (TelemetryDomain.isAlignedChip(chip)) {
             return ALIGNED_CHIP_MAX_CWU;
         }
-        if (chip.is(HyperClusterItems.MINING_EDGE_CHIP.get()) || chip.is(HyperClusterItems.CHEMICAL_EDGE_CHIP.get())) {
+        if (TelemetryDomain.isEdgeChip(chip)) {
             return EDGE_CHIP_MAX_CWU;
         }
         return 0;

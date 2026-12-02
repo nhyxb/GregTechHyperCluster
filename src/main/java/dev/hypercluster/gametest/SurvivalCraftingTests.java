@@ -508,7 +508,12 @@ public class SurvivalCraftingTests {
                 // 0.6.1 — chapter 6 documents the TB memory system and the model families.
                 "entries/06_topology/vram_and_fabric.json",
                 "entries/06_topology/moe_router.json",
-                "entries/06_topology/model_families.json"
+                "entries/06_topology/model_families.json",
+                // 0.6.6 — the industry domains, the LoRA bay, the red-team rounds and the ledger.
+                "entries/02_ev_workshop/industry_domains.json",
+                "entries/02_ev_workshop/lora_families.json",
+                "entries/02_ev_workshop/red_team_v066.json",
+                "entries/06_topology/vram_no_oversell.json"
         };
         for (String lang : new String[] { "zh_cn", "en_us" }) {
             for (String rel : bookFiles) {

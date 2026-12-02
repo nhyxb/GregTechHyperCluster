@@ -138,6 +138,12 @@ public final class CloudTokenLedger extends SavedData {
     private final Map<UUID, Account> accounts = new HashMap<>();
     private final Map<String, Order> orders = new LinkedHashMap<>();
 
+    /**
+     * 0.6.6 — 429 ban cooldowns: the overworld game time (ticks) until which an account is
+     * refused new cloud rounds. Persisted, so restarting the server never wipes a ban.
+     */
+    private final Map<UUID, Long> bannedUntil = new HashMap<>();
+
     // Runtime-only state: sessions (429) and the prompt-cache pointer.
     private final Map<UUID, Integer> sessions = new HashMap<>();
     private final Map<UUID, String> lastCacheKey = new HashMap<>();
@@ -167,6 +173,15 @@ public final class CloudTokenLedger extends SavedData {
             }
             orders.put(key, new Order(key, entry.getUUID("owner"), entry.getLong("amount"),
                     OrderState.values()[entry.getInt("state")]));
+        }
+        // 0.6.6: ban cooldowns survive a restart.
+        CompoundTag banTag = tag.getCompound("bans");
+        for (String key : banTag.getAllKeys()) {
+            try {
+                bannedUntil.put(UUID.fromString(key), banTag.getLong(key));
+            } catch (IllegalArgumentException ignored) {
+                // A malformed key in the save is skipped, never crashes the ledger load.
+            }
         }
     }
 
@@ -198,6 +213,13 @@ public final class CloudTokenLedger extends SavedData {
             orderTag.put(entry.getKey(), order);
         }
         tag.put("orders", orderTag);
+        CompoundTag banTag = new CompoundTag();
+        for (Map.Entry<UUID, Long> entry : bannedUntil.entrySet()) {
+            if (entry.getValue() > nowTick()) {
+                banTag.putLong(entry.getKey().toString(), entry.getValue());
+            }
+        }
+        tag.put("bans", banTag);
         return tag;
     }
 
@@ -291,9 +313,13 @@ public final class CloudTokenLedger extends SavedData {
 
     /**
      * Requests one concurrent cloud session for the account. Refused (false, a 429) while the
-     * account's tier ceiling is already saturated.
+     * account's tier ceiling is already saturated — or, since 0.6.6, while a ban cooldown from a
+     * tripped jailbreak-mining round is still running.
      */
     public synchronized boolean beginSession(UUID player) {
+        if (isBanned(player)) {
+            return false; // 429 封号冷却
+        }
         int current = sessionCount(player);
         if (current >= slotsForSpent(totalSpent(player))) {
             return false; // 429
@@ -315,6 +341,44 @@ public final class CloudTokenLedger extends SavedData {
     /** Drops every runtime session (used on world unload; sessions never persist). */
     public synchronized void clearSessions() {
         sessions.clear();
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.6 · 429 ban cooldown (jailbreak mining) //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * Bans the account for {@code ticks} of overworld game time: every station operating on it is
+     * refused new cloud rounds (429) until the cooldown expires. Time, not tick counting, so a
+     * restart cannot shorten the ban.
+     */
+    public synchronized void banFor(UUID player, long ticks) {
+        long until = nowTick() + Math.max(0, ticks);
+        bannedUntil.merge(player, until, Math::max);
+        setDirty();
+    }
+
+    /** Ends the account's ban cooldown early (the ledger's own reset; nothing else lifts a ban). */
+    public synchronized void unban(UUID player) {
+        if (bannedUntil.remove(player) != null) {
+            setDirty();
+        }
+    }
+
+    /** True while the account is inside a ban cooldown. */
+    public synchronized boolean isBanned(UUID player) {
+        return banRemainingTicks(player) > 0;
+    }
+
+    /** Ticks left on the account's ban cooldown (0 when none). */
+    public synchronized long banRemainingTicks(UUID player) {
+        return Math.max(0, bannedUntil.getOrDefault(player, 0L) - nowTick());
+    }
+
+    /** The overworld game time; 0 when no server is running (pure ledger unit tests). */
+    private static long nowTick() {
+        var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+        return server == null ? 0L : server.overworld().getGameTime();
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////

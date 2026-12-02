@@ -1,16 +1,16 @@
-# GregTech HyperCluster 0.1 – 0.6.1 贴图与 Aseprite 源文件清单
+# GregTech HyperCluster 0.1 – 0.6.6 贴图与 Aseprite 源文件清单
 
-本目录存放 **0.1（HV 首发闭环）**、**0.2（EV 数据工坊）**、**0.2.1（EV 数据工坊扩展）**、**0.3（IV 自建算力 / 智算机房 Tier I–II）**、**0.4（IV 闭源云 / API 卫星地面站与 Token 计费）**、**0.6.0（LuV 智算与训练）**、**0.6.1（机房拓扑补完与模型注册表）** 及**通用科技手册**的全部 **71 张基础/运行态贴图**（含 **13 组**多方块主控竖排多帧动画精灵表及配套 `.png.mcmeta`）、**9 张 `32×32` RGBA LDLib 2×2 CTM 衔接图集**（合计 **80 张贴图**）与对应的 **62 个分层 `.aseprite` 源文件**（53 个主资产 + 9 个 `32×32` CTM），供工程拷贝进 `src/main/resources/assets/hypercluster/textures/`。
+本目录存放 **0.1（HV 首发闭环）**、**0.2（EV 数据工坊）**、**0.2.1（EV 数据工坊扩展）**、**0.3（IV 自建算力 / 智算机房 Tier I–II）**、**0.4（IV 闭源云 / API 卫星地面站与 Token 计费）**、**0.6.0（LuV 智算与训练）**、**0.6.1（机房拓扑补完与模型注册表）**、**0.6.6（四领域遥测、合并 LoRA、红队扩展与遥测单方块机）** 及**通用科技手册**的全部 **92 张基础/运行态贴图**（含 **17 组**竖排多帧动画精灵表及配套 `.png.mcmeta`：13 组多方块主控 + 4 组 0.6.6 遥测单方块机）、**9 张 `32×32` RGBA LDLib 2×2 CTM 衔接图集**（合计 **101 张贴图**）与对应的 **79 个主/CTM 分层 `.aseprite` 源文件**（70 个主资产 + 9 个 `32×32` CTM；另含 1 个 `96×96` 发光大屏源 `whale_maid_screen_96.aseprite`，合计 80 个 `.aseprite`），供工程拷贝进 `src/main/resources/assets/hypercluster/textures/`。
 
-- 基础贴图全量总览（24 件物品 `4x / 2x / 1x` 槽位对比 + 0.1–0.6.1 全部机器叠加 HV 橙金 / EV 钛紫 / IV 蓝 / LuV 淡品红紫粉机壳对比 + 架空地板/机柜冷热面 + 0.4 卫星站钢架/反射面板/馈源 + 0.6.0 LuV 液冷机柜/UPS 电池柜 + 0.6.1 显存墙/光交换背板/HBM 显存条/越狱卡 + 物品栏轮廓对比）见 [contact_sheet.png](textures/previews/contact_sheet.png)。
+- 基础贴图全量总览（37 件物品 `4x / 2x / 1x` 槽位对比 + 0.1–0.6.6 全部机器叠加 HV 橙金 / EV 钛紫 / IV 蓝 / LuV 淡品红紫粉机壳对比 + 架空地板/机柜冷热面 + 0.4 卫星站钢架/反射面板/馈源 + 0.6.0 LuV 液冷机柜/UPS 电池柜 + 0.6.1 显存墙/光交换背板/HBM 显存条/越狱卡 + 0.6.6 冶金/装配/合并 LoRA/闭源线索/越狱碎片与 4 台遥测单方块机 + 物品栏轮廓对比）见 [contact_sheet.png](textures/previews/contact_sheet.png)。
 - 9 个结构方块的 **LDLib 2×2 CTM 衔接图集与 3×3 / T 型 / L 型 / 多方块立面实测拼接预览**见 [ctm_preview.png](textures/previews/ctm_preview.png)。
-- 13 台多方块主控的 **运行态多帧动画逐帧展开与无缝循环检视表**见 [active_animations_sheet.png](textures/previews/active_animations_sheet.png)。
+- 13 台多方块主控 + 4 台 0.6.6 遥测单方块机（共 17 组）的 **运行态多帧动画逐帧展开与无缝循环检视表**见 [active_animations_sheet.png](textures/previews/active_animations_sheet.png)。
 
 ---
 
 ## 交付清单
 
-### 一、物品贴图（24 张 `16×16 RGBA`）
+### 一、物品贴图（37 张 `16×16 RGBA`）
 
 | 阶段 | 中文名 | 导出贴图（`16×16 RGBA`） | 分层源文件（`.aseprite`） | 目标资源路径（`modid = hypercluster`） |
 | :---: | --- | --- | --- | --- |
@@ -38,6 +38,19 @@
 | 0.6.1 IV | IV 4 TB HBM 显存条 | `textures/item/iv_hbm_module.png` | `textures/source/iv_hbm_module.aseprite` | `assets/hypercluster/textures/item/iv_hbm_module.png` |
 | 0.6.1 LuV | LuV 16 TB 液冷 HBM 显存条 | `textures/item/luv_hbm_module.png` | `textures/source/luv_hbm_module.aseprite` | `assets/hypercluster/textures/item/luv_hbm_module.png` |
 | 0.6.1 | 越狱补丁卡 | `textures/item/jailbreak_card.png` | `textures/source/jailbreak_card.aseprite` | `assets/hypercluster/textures/item/jailbreak_card.png` |
+| 0.6.6 | 冶金遥测日志 | `textures/item/metallurgy_telemetry_log.png` | `textures/source/metallurgy_telemetry_log.aseprite` | `assets/hypercluster/textures/item/metallurgy_telemetry_log.png` |
+| 0.6.6 | 高纯冶金数据集 | `textures/item/high_purity_metallurgy_dataset.png` | `textures/source/high_purity_metallurgy_dataset.aseprite` | `assets/hypercluster/textures/item/high_purity_metallurgy_dataset.png` |
+| 0.6.6 | 冶金边缘芯片 | `textures/item/metallurgy_edge_chip.png` | `textures/source/metallurgy_edge_chip.aseprite` | `assets/hypercluster/textures/item/metallurgy_edge_chip.png` |
+| 0.6.6 | 已对齐冶金边缘芯片 | `textures/item/aligned_metallurgy_edge_chip.png` | `textures/source/aligned_metallurgy_edge_chip.aseprite` | `assets/hypercluster/textures/item/aligned_metallurgy_edge_chip.png` |
+| 0.6.6 | 冶金 LoRA 卡 | `textures/item/metallurgy_lora_card.png` | `textures/source/metallurgy_lora_card.aseprite` | `assets/hypercluster/textures/item/metallurgy_lora_card.png` |
+| 0.6.6 | 装配遥测日志 | `textures/item/assembly_telemetry_log.png` | `textures/source/assembly_telemetry_log.aseprite` | `assets/hypercluster/textures/item/assembly_telemetry_log.png` |
+| 0.6.6 | 高纯装配数据集 | `textures/item/high_purity_assembly_dataset.png` | `textures/source/high_purity_assembly_dataset.aseprite` | `assets/hypercluster/textures/item/high_purity_assembly_dataset.png` |
+| 0.6.6 | 装配边缘芯片 | `textures/item/assembly_edge_chip.png` | `textures/source/assembly_edge_chip.aseprite` | `assets/hypercluster/textures/item/assembly_edge_chip.png` |
+| 0.6.6 | 已对齐装配边缘芯片 | `textures/item/aligned_assembly_edge_chip.png` | `textures/source/aligned_assembly_edge_chip.aseprite` | `assets/hypercluster/textures/item/aligned_assembly_edge_chip.png` |
+| 0.6.6 | 装配 LoRA 卡 | `textures/item/assembly_lora_card.png` | `textures/source/assembly_lora_card.aseprite` | `assets/hypercluster/textures/item/assembly_lora_card.png` |
+| 0.6.6 | 合并 LoRA 卡 | `textures/item/merged_lora_card.png` | `textures/source/merged_lora_card.aseprite` | `assets/hypercluster/textures/item/merged_lora_card.png` |
+| 0.6.6 | 闭源线索 | `textures/item/closed_source_clue.png` | `textures/source/closed_source_clue.aseprite` | `assets/hypercluster/textures/item/closed_source_clue.png` |
+| 0.6.6 | 越狱碎片 | `textures/item/jailbreak_fragment.png` | `textures/source/jailbreak_fragment.aseprite` | `assets/hypercluster/textures/item/jailbreak_fragment.png` |
 
 ### 二、结构方块贴图（11 张 `16×16 RGBA` 全不透明：0.3 机房 4 张 + 0.4 卫星站 3 张 + 0.6.0 LuV 2 张 + 0.6.1 LuV 2 张）
 
@@ -55,7 +68,7 @@
 | 0.6.1 LuV | 42U 显存/权重机柜外壳 | `textures/block/datacenter/vram_rack_casing.png` | `textures/source/vram_rack_casing.aseprite` | `assets/hypercluster/textures/block/datacenter/vram_rack_casing.png` |
 | 0.6.1 LuV | 高速光交换机外壳 | `textures/block/datacenter/optical_switch_casing.png` | `textures/source/optical_switch_casing.aseprite` | `assets/hypercluster/textures/block/datacenter/optical_switch_casing.png` |
 
-### 三、机器与仓室正面透明贴图（36 张 RGBA，外围 2px 全透明；其中 13 台多方块主控运行态为竖排多帧动画 + `.png.mcmeta`）
+### 三、机器与仓室正面透明贴图（44 张 RGBA，外围 2px 全透明；其中 13 台多方块主控 + 4 台 0.6.6 遥测单方块机运行态为竖排多帧动画 + `.png.mcmeta`）
 
 | 阶段 | 机器 / 仓室与状态 | 导出贴图（含动画帧规） | 分层源文件（`.aseprite`） | 目标资源路径（`modid = hypercluster`） |
 | :---: | --- | --- | --- | --- |
@@ -95,6 +108,14 @@
 | 0.6.1 LuV | 高速光交换矩阵主控（运行动画） | `textures/block/machines/optical_fabric_switch/overlay_front_active.png`（`16×64` 4 帧 + `.mcmeta`） | `textures/source/optical_fabric_switch_front.aseprite`（`active` `2..5`） | `assets/hypercluster/textures/block/machines/optical_fabric_switch/overlay_front_active.png`（+ `.mcmeta`） |
 | 0.6.1 LuV | MoE 路由控制柜主控（待机） | `textures/block/machines/moe_router_rack/overlay_front.png` | `textures/source/moe_router_rack_front.aseprite`（`idle`） | `assets/hypercluster/textures/block/machines/moe_router_rack/overlay_front.png` |
 | 0.6.1 LuV | MoE 路由控制柜主控（运行动画） | `textures/block/machines/moe_router_rack/overlay_front_active.png`（`16×96` 6 帧 + `.mcmeta`） | `textures/source/moe_router_rack_front.aseprite`（`active` `2..7`） | `assets/hypercluster/textures/block/machines/moe_router_rack/overlay_front_active.png`（+ `.mcmeta`） |
+| 0.6.6 EV | EV 遥测电弧炉（待机） | `textures/block/machines/ev_telemetry_arc_furnace/overlay_front.png` | `textures/source/ev_telemetry_arc_furnace_front.aseprite`（`idle`） | `assets/hypercluster/textures/block/machines/ev_telemetry_arc_furnace/overlay_front.png` |
+| 0.6.6 EV | EV 遥测电弧炉（运行动画） | `textures/block/machines/ev_telemetry_arc_furnace/overlay_front_active.png`（`16×64` 4 帧 + `.mcmeta`） | `textures/source/ev_telemetry_arc_furnace_front.aseprite`（`active` `2..5`） | `assets/hypercluster/textures/block/machines/ev_telemetry_arc_furnace/overlay_front_active.png`（+ `.mcmeta`） |
+| 0.6.6 EV | EV 遥测组装机（待机） | `textures/block/machines/ev_telemetry_assembler/overlay_front.png` | `textures/source/ev_telemetry_assembler_front.aseprite`（`idle`） | `assets/hypercluster/textures/block/machines/ev_telemetry_assembler/overlay_front.png` |
+| 0.6.6 EV | EV 遥测组装机（运行动画） | `textures/block/machines/ev_telemetry_assembler/overlay_front_active.png`（`16×64` 4 帧 + `.mcmeta`） | `textures/source/ev_telemetry_assembler_front.aseprite`（`active` `2..5`） | `assets/hypercluster/textures/block/machines/ev_telemetry_assembler/overlay_front_active.png`（+ `.mcmeta`） |
+| 0.6.6 IV | IV 遥测电路组装机（待机） | `textures/block/machines/iv_telemetry_circuit_assembler/overlay_front.png` | `textures/source/iv_telemetry_circuit_assembler_front.aseprite`（`idle`） | `assets/hypercluster/textures/block/machines/iv_telemetry_circuit_assembler/overlay_front.png` |
+| 0.6.6 IV | IV 遥测电路组装机（运行动画） | `textures/block/machines/iv_telemetry_circuit_assembler/overlay_front_active.png`（`16×64` 4 帧 + `.mcmeta`） | `textures/source/iv_telemetry_circuit_assembler_front.aseprite`（`active` `2..5`） | `assets/hypercluster/textures/block/machines/iv_telemetry_circuit_assembler/overlay_front_active.png`（+ `.mcmeta`） |
+| 0.6.6 IV | IV 遥测激光蚀刻机（待机） | `textures/block/machines/iv_telemetry_laser_engraver/overlay_front.png` | `textures/source/iv_telemetry_laser_engraver_front.aseprite`（`idle`） | `assets/hypercluster/textures/block/machines/iv_telemetry_laser_engraver/overlay_front.png` |
+| 0.6.6 IV | IV 遥测激光蚀刻机（运行动画） | `textures/block/machines/iv_telemetry_laser_engraver/overlay_front_active.png`（`16×64` 4 帧 + `.mcmeta`） | `textures/source/iv_telemetry_laser_engraver_front.aseprite`（`active` `2..5`） | `assets/hypercluster/textures/block/machines/iv_telemetry_laser_engraver/overlay_front_active.png`（+ `.mcmeta`） |
 
 ### 四、LDLib 2×2 CTM 衔接图集（9 张 `32×32 RGBA` 全不透明）
 
@@ -174,8 +195,8 @@
   - `optical_switch_casing_ctm`（3 图层，13 色）：哑光深黑金属背板 + 4 行双孔光模块端口阵，交错点亮高密度青/琥珀光纤跳线光口，内部跨块无缝连接成连续光交换矩阵背板，外缘保留 2px 哑光黑金属框与标准凹角封口。
 - 接入工程时只需为对应的基础 `16×16` 贴图配置标准 `.png.mcmeta`（`{"ldlib": {"connection": "hypercluster:block/<dir>/<name>_ctm"}}`）即可与 LDLib 渲染管线原生联动；完整 3×3 / T 型 / L 型 / 条带 / 多方块立面效果见 [ctm_preview.png](textures/previews/ctm_preview.png)。
 
-### 6. 多方块主控运行态竖排多帧动画规范（13 组 `.png` + `.png.mcmeta`）
-13 台多方块主控的运行态正面贴图已升级为标准 Minecraft 竖排多帧动画精灵表（`16 × (16×N)` RGBA），所有帧均严格复用原机色板（≤16 色）、保持外围 2px 100% 透明且 Alpha 外轮廓与对应 `overlay_front.png` 逐像素一致；配套 `.aseprite` 源文件均包含 `idle`（第 1 帧，与 `overlay_front.png` 完全一致）与 `active`（第 `2..N+1` 帧，帧时长与 `frametime × 50ms` 同步）双标签，可通过 `aseprite -b --frame-tag active <src>.aseprite --sheet-type vertical --sheet <out>.png` 复现导出：
+### 6. 机器与主控运行态竖排多帧动画规范（17 组 `.png` + `.png.mcmeta`）
+13 台多方块主控及 4 台 0.6.6 遥测单方块机的运行态正面贴图均采用标准 Minecraft 竖排多帧动画精灵表（`16 × (16×N)` RGBA），所有帧均严格复用原机色板（≤16 色）、保持外围 2px 100% 透明且 Alpha 外轮廓与对应 `overlay_front.png` 逐像素一致；配套 `.aseprite` 源文件均包含 `idle`（第 1 帧，与 `overlay_front.png` 完全一致）与 `active`（第 `2..N+1` 帧，帧时长与 `frametime × 50ms` 同步）双标签，可通过 `aseprite -b --frame-tag active <src>.aseprite --sheet-type vertical --sheet <out>.png` 复现导出：
 - **`data_scrubbing_tower`（6 帧，`16×96`，`frametime = 2`，600ms 循环）**：中央 2px 宽青蓝数据流以 6 行周期逐帧向上无缝滚动冲洗，两侧 4 排格栅内沿同步反射数据波峰微光。
 - **`lora_engraving_chamber`（6 帧，`16×96`，`frametime = 2`，600ms 循环）**：青/金色聚焦激光束在晶圆载台上方按「中 → 右 → 右灼烧峰值 → 中高能脉冲 → 左 → 左灼烧峰值」往返扫描，透镜高光、焦斑火花与顶部双灯呼应闪烁。
 - **`red_team_sandbox`（6 帧，`16×96`，`frametime = 2`，600ms 循环）**：防爆观察窗内锐利紫红锯齿对抗波形以 6 列周期逐帧向左实时滚动，顶部翠绿校验灯平滑呼吸明暗。
@@ -189,7 +210,11 @@
 - **`vram_storage_rack`（4 帧，`16×64`，`frametime = 3`，600ms 循环）**：左侧 4 层双列高密度 HBM 槽位按紫青读写波交错呼吸，右侧 2px 显存占用柱以 `5px → 7px → 8px → 6px` 紫青渐变平滑呼吸起伏（13 色；3 图层：`rack_bezel` / `hbm_slot_array` / `vram_usage_column`）。
 - **`optical_fabric_switch`（4 帧，`16×64`，`frametime = 3`，600ms 循环）**：下方 4×3 密集光口矩阵中 12 个青色光口按交错相位轮流亮暗闪烁，顶部 8 格带宽负载条呈 `5 → 7 → 8 → 6` 格动态波动并在峰值点亮琥珀高负载尖端（13 色；3 图层：`switch_bezel` / `bandwidth_load_bar` / `optical_port_matrix`）。
 - **`moe_router_rack`（6 帧，`16×96`，`frametime = 2`，600ms 循环）**：顶部路由拓扑小屏由主干节点分叉出 4 条独立专家路由支路，逐帧动态切换激活不同的青/品红/金分流路径并同步点亮下方对应的 4 枚模型槽状态灯（13 色；3 图层：`router_bezel` / `topology_screen` / `model_slot_lamps`）。
-- 全部 13 组动画的逐帧展开与首尾衔接检视见 [active_animations_sheet.png](textures/previews/active_animations_sheet.png)。
+- **`ev_telemetry_arc_furnace`（4 帧，`16×64`，`frametime = 2`，400ms 循环）**：双石墨电极间电弧白青/金橙跳跃放电，下方熔池与右侧遥测条同步脉动（16 色；5 图层：`bezel_frame` / `furnace_chamber` / `graphite_electrodes` / `arc_plasma` / `telemetry_strip`）。
+- **`ev_telemetry_assembler`（4 帧，`16×64`，`frametime = 3`，600ms 循环）**：龙门机械臂左右位移并下压点亮电蓝/青绿焊接火花，右侧遥测条同步脉动（16 色；4 图层：`bezel_frame` / `assembly_bay` / `gantry_and_work` / `telemetry_strip`）。
+- **`iv_telemetry_circuit_assembler`（4 帧，`16×64`，`frametime = 2`，400ms 循环）**：双对向微贴装机械臂交替下探并在中心会师焊出青白光斑，下方 PCB 焊盘与顶灯同步亮起（16 色；4 图层：`bezel_frame` / `clean_bay` / `arms_and_pcb` / `telemetry_strip`）。
+- **`iv_telemetry_laser_engraver`（4 帧，`16×64`，`frametime = 2`，400ms 循环）**：准直器射出竖直电蓝/青白激光束自左至中爆裂再到右扫过硅晶圆载台并留下一道刻蚀光迹，右侧遥测条同步脉动（16 色；4 图层：`bezel_frame` / `optical_chamber` / `optics_and_wafer` / `telemetry_strip`）。
+- 全部 17 组动画的逐帧展开与首尾衔接检视见 [active_animations_sheet.png](textures/previews/active_animations_sheet.png)。
 
 ### 7. 0.6.0 LuV 智算与训练资产说明（新增 2 物品 + 2 CTM 方块 + 4 主控）
 - **LuV 冷板液冷计算刀片（`luv_liquid_blade`）**：沿用 `iv_compute_blade.aseprite` 的 `14×10` T 型热插拔刀片外轮廓，左侧手柄灯升级为冰青液冷状态灯，上部替换为一整块高光亮银 CNC 冷板，下部与右前缘盘绕暖铜管箍与高对比冰青冷却液 L 形回路（14 色，5 图层：`blade_outline` / `blade_chassis` / `silver_cold_plate` / `cyan_copper_pipes` / `gold_fingers`）。
@@ -205,3 +230,11 @@
 - **42U 显存/权重机柜外壳（`vram_rack_casing` / `vram_rack_casing_ctm`）**：深靛蓝金属背板内排布高密度银灰 HBM 芯片阵列（4×4 偏移网格）并穿插细微紫/青双色内存通道轨，CTM 拼接时连成一整面连续高密度显存墙，与银白竖管为主的冷板液冷机柜在色调与结构肌理上明显区分（15 色，4 图层：`indigo_backplate` / `hbm_array_modules` / `purple_cyan_channels` / `cabinet_frame`）。
 - **高速光交换机外壳（`optical_switch_casing` / `optical_switch_casing_ctm`）**：哑光深黑金属背板配合 4 行错位高密度青/琥珀双孔光纤跳线端口阵，CTM 拼接为整面无缝光交换背板（13 色，3 图层：`matte_backplate` / `optical_port_matrix` / `cabinet_frame`）。
 - **0.6.1 LuV 多方块主控（`vram_storage_rack` / `optical_fabric_switch` / `moe_router_rack`）**：全部 3 台主控均保持外围 2px 100% 透明与一致冷钢左上光照，预览合成于基于 GTCEu `luv_machine_casing` 淡品红/紫粉金属调色的 LuV 机壳（见 [contact_sheet.png](textures/previews/contact_sheet.png)、[ctm_preview.png](textures/previews/ctm_preview.png) 与 [active_animations_sheet.png](textures/previews/active_animations_sheet.png)）。
+
+### 9. 0.6.6 四领域遥测、合并 LoRA 与红队扩展资产说明（新增 13 物品 + 4 遥测单方块机）
+- **冶金遥测五件套（`metallurgy_telemetry_log` / `high_purity_metallurgy_dataset` / `metallurgy_edge_chip` / `aligned_metallurgy_edge_chip` / `metallurgy_lora_card`）**：严格复用矿处/化工系列的同构轮廓（`12×14` 切角日志卡、`12×12` 金框光盘盒、`14×12` 陶瓷基板芯片、`10×14` 侧排针 LoRA 卡）与分层结构，主题色板切换为高热**熔橙 / 琥珀金**（`#FFF5B8` / `#FF9E22` / `#EB4E0E` / `#AD2207`）；日志、高纯数据集与 LoRA 卡以**开放式铸铁熔炼坩埚与白热熔融金属**作为领域徽标，边缘芯片采用与矿处 `/` 相反的 `\` 热熔斜纹，已对齐版复用 `alignment_shield_seal` 青绿校验盾标（≤16 色），与矿处黄赭矿石在 `1×` 物品栏下一眼区分。
+- **装配遥测五件套（`assembly_telemetry_log` / `high_purity_assembly_dataset` / `assembly_edge_chip` / `aligned_assembly_edge_chip` / `assembly_lora_card`）**：严格复用同构轮廓与分层结构，主题色板切换为冷峻**电蓝 / 青绿**（`#D4FFFF` / `#45D2FF` / `#1E82F0` / `#16C9A6` / `#0F4C9E`）；日志、高纯数据集与 LoRA 卡以**龙门精密机械爪挟持发光电路核心**作为领域徽标，边缘芯片采用直角弯折的电蓝 PCB 走线纹路，与化工翠绿烧瓶形成明确色相与几何区分（≤16 色）。
+- **合并 LoRA 卡（`merged_lora_card`）**：保留 LoRA 卡右侧 4 针金手指与竖版扩展卡识别语言，加宽双层深紫黑 PCB 槽体（`12×14`）以体现「两卡合一」，内部压印**金紫双色交融双翼核心**与纯白融合焦斑（13 色，4 图层：`card_outline` / `dual_pcb_body` / `gold_trim_and_pins` / `fusion_dual_core`）。
+- **闭源线索（`closed_source_clue`）**：`13×12` 右上斜切翻角黑盒机密档案板轮廓（黑曜石深紫暗体 + 高对比霓虹金/洋红警示切角与底条 + 发光霓虹青钥匙孔与脱敏密文短线），营造「从黑盒闭源模型中撬出的机密线索」高对比霓虹警示感（11 色，4 图层：`clue_outline` / `blackbox_dossier` / `neon_warning_trim` / `decrypted_eye_clue`）。
+- **越狱碎片（`jailbreak_fragment`）**：独立斜向锋锐断裂棱晶碎片廓形（主棱晶配合双微粒飞溅碎屑），深紫黑曜石晶面中贯穿白青/霓虹洋红/警示金闪电裂纹，与 `jailbreak_card` 及 `corrupted_noise` 在轮廓与材质上一眼区分（9 色，4 图层：`shard_outline` / `obsidian_crystal_body` / `neon_warning_fracture` / `floating_splinter`）。
+- **4 台遥测单方块正面覆盖（`ev_telemetry_arc_furnace` / `ev_telemetry_assembler` / `iv_telemetry_circuit_assembler` / `iv_telemetry_laser_engraver`）**：均保留外围 2px 100% 透明与一致冷钢左上光照，延续 `telemetry_ore_washer` 与 `telemetry_chemical_reactor` 建立的「左侧主机仓（`x=2..10`）+ 右侧双段遥测副条（`x=11..13`，上青色链路灯 + 下领域指示灯）」家族构图语言；每台配备 4 帧（`16×64`）运行态动画精灵表及 `.png.mcmeta`，预览分别叠加在 GTCEu EV 钛紫与 IV 钨钢蓝真实机壳上（见 [contact_sheet.png](textures/previews/contact_sheet.png) 与 [active_animations_sheet.png](textures/previews/active_animations_sheet.png)）。
