@@ -25,6 +25,7 @@ import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import dev.hypercluster.HyperCluster;
+import dev.hypercluster.client.renderer.MoeScreenRender;
 import dev.hypercluster.common.data.HyperClusterBlocks;
 import dev.hypercluster.common.data.HyperClusterMachines;
 import dev.hypercluster.common.item.HyperClusterItems;
@@ -38,6 +39,9 @@ import dev.hypercluster.common.machine.model.MoeRouterRackMachine;
 import dev.hypercluster.common.model.AIModelDefinition;
 import dev.hypercluster.common.model.AIModels;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Objects;
 
@@ -497,6 +501,60 @@ public class TopologyTests {
                 helper.succeed();
             });
         });
+    }
+
+    @GameTest(template = "hc_floor", batch = TOPOLOGY_BATCH)
+    public static void moeScreenVerticalFramesAndStaticFallback(GameTestHelper helper) {
+        helper.assertTrue(MoeScreenRender.frameCountFromDimensions(96, 96) == 1,
+                "96x96 texture must resolve to 1 static frame");
+        helper.assertTrue(MoeScreenRender.frameCountFromDimensions(96, 768) == 8,
+                "96x768 texture must resolve to 8 vertical frames");
+        helper.assertTrue(MoeScreenRender.frameCountFromDimensions(96, 100) == 1,
+                "non-multiple height must safely fall back to 1 frame");
+        helper.assertTrue(MoeScreenRender.frameCountFromDimensions(0, 96) == 1,
+                "zero width must safely fall back to 1 frame");
+
+        // Verify static 1-frame UVs stay full-height across any tick.
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(0L, 1) == 0, "static tick 0 -> frame 0");
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(99L, 1) == 0, "static tick 99 -> frame 0");
+        helper.assertTrue(MoeScreenRender.vTop(0, 1) == 0.0F && MoeScreenRender.vBottom(0, 1) == 1.0F,
+                "1-frame UV must span full [0.0, 1.0]");
+
+        // Verify 8-frame game-time slicing and wraparound.
+        int step = MoeScreenRender.TICKS_PER_FRAME;
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(0L, 8) == 0, "tick 0 -> frame 0");
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(step - 1L, 8) == 0, "last tick of frame 0");
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(step, 8) == 1, "step -> frame 1");
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(7L * step, 8) == 7, "7*step -> frame 7");
+        helper.assertTrue(MoeScreenRender.frameIndexForTick(8L * step, 8) == 0, "8*step wraps to frame 0");
+        helper.assertTrue(Math.abs(MoeScreenRender.vTop(2, 8) - 0.25F) < 1e-6F, "frame 2 vTop == 0.25");
+        helper.assertTrue(Math.abs(MoeScreenRender.vBottom(2, 8) - 0.375F) < 1e-6F, "frame 2 vBottom == 0.375");
+
+        // Verify in-memory 96x96 PNG IHDR parsing (1-frame compatibility).
+        byte[] staticPngHeader = ByteBuffer.allocate(24)
+                .putLong(0x89504E470D0A1A0AL)
+                .putInt(13)
+                .putInt(0x49484452)
+                .putInt(96)
+                .putInt(96)
+                .array();
+        try (InputStream staticIn = new ByteArrayInputStream(staticPngHeader)) {
+            helper.assertTrue(MoeScreenRender.readPngFrameCount(staticIn) == 1,
+                    "96x96 PNG IHDR must parse as 1 frame");
+        } catch (Exception e) {
+            helper.assertTrue(false, "failed reading synthetic 96x96 PNG header: " + e.getMessage());
+        }
+
+        // Verify the shipped texture asset is a valid 8-frame vertical sheet (96x768).
+        String texPath = "/assets/" + HyperCluster.MOD_ID + "/" + MoeScreenRender.TEXTURE.getPath();
+        try (InputStream asset = HyperCluster.class.getResourceAsStream(texPath)) {
+            helper.assertTrue(asset != null, "missing " + texPath + " on classpath");
+            helper.assertTrue(MoeScreenRender.readPngFrameCount(asset) == 8,
+                    texPath + " must be an 8-frame vertical sheet (96x768)");
+        } catch (Exception e) {
+            helper.assertTrue(false, "failed reading " + texPath + ": " + e.getMessage());
+        }
+        helper.succeed();
     }
 
     @GameTest(template = "hc_field", batch = TOPOLOGY_BATCH, timeoutTicks = 700)

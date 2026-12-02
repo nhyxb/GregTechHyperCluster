@@ -1,5 +1,5 @@
 {
-  "name": "0.6.6 · VRAM Reservation (No Overselling)",
+  "name": "VRAM Reservation (No Overselling)",
   "category": "hypercluster:06_topology",
   "icon": "hypercluster:vram_storage_rack",
   "sortnum": 3,

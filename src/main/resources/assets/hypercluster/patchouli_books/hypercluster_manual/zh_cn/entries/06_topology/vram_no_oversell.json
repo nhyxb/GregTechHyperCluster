@@ -1,5 +1,5 @@
 {
-  "name": "0.6.6 · 显存预留与防双花",
+  "name": "显存预留与防双花",
   "category": "hypercluster:06_topology",
   "icon": "hypercluster:vram_storage_rack",
   "sortnum": 3,
