@@ -10,6 +10,7 @@ import com.gregtechceu.gtceu.api.machine.property.GTMachineModelProperties;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.pattern.FactoryBlockPattern;
 import com.gregtechceu.gtceu.api.pattern.Predicates;
+import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
 import com.gregtechceu.gtceu.common.data.GTBlocks;
 import com.gregtechceu.gtceu.common.data.GTMachines;
 import com.gregtechceu.gtceu.common.data.GTMaterials;
@@ -23,10 +24,13 @@ import net.minecraft.resources.ResourceLocation;
 import dev.hypercluster.HyperCluster;
 import dev.hypercluster.client.renderer.MoeScreenRender;
 import dev.hypercluster.common.machine.DataScrubbingTowerMachine;
+import dev.hypercluster.common.machine.DomainTelemetryMachine;
 import dev.hypercluster.common.machine.LoraEngravingChamberMachine;
+import dev.hypercluster.common.machine.MicroBurnerMachine;
 import dev.hypercluster.common.machine.RedTeamSandboxMachine;
 import dev.hypercluster.common.machine.TelemetryChemicalReactorMachine;
 import dev.hypercluster.common.machine.TelemetryHatchMachine;
+import dev.hypercluster.common.machine.TelemetryMachine;
 import dev.hypercluster.common.machine.TelemetryOreWasherMachine;
 import dev.hypercluster.common.machine.cloud.ApiSatelliteStationMachine;
 import dev.hypercluster.common.machine.cloud.LocalFallbackGatewayMachine;
@@ -92,6 +96,13 @@ public final class HyperClusterMachines {
     public static MultiblockMachineDefinition OPTICAL_FABRIC_SWITCH;
     public static MultiblockMachineDefinition MOE_ROUTER_RACK;
     public static MachineDefinition DATACENTER_HARDWARE_HATCH;
+    // 0.6.6 — the metallurgy and assembly telemetry demonstrators (single-block hosts of the
+    // two new domains; EBF / alloy blast smelter / vacuum freezer / assembly line are covered by
+    // the HV telemetry hatch).
+    public static MachineDefinition EV_TELEMETRY_ARC_FURNACE;
+    public static MachineDefinition EV_TELEMETRY_ASSEMBLER;
+    public static MachineDefinition IV_TELEMETRY_CIRCUIT_ASSEMBLER;
+    public static MachineDefinition IV_TELEMETRY_LASER_ENGRAVER;
 
     private HyperClusterMachines() {}
 
@@ -132,6 +143,36 @@ public final class HyperClusterMachines {
                 "Red-teams ordinary edge chips against corrupted noise. Validated chips come out aligned.");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.lora_engraving", "LoRA Engraving");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.red_team_testing", "Red-Team Testing");
+        // 0.6.6 — the chamber's family / rank settings and its batch contracts.
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.lora_engraving_chamber.family",
+                "Family: %s");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.lora_engraving_chamber.family.tooltip",
+                "The open-weight family every card engraved here is bound to; a card only takes effect on a model of its family.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.lora_engraving_chamber.rank", "Rank: %s");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.lora_engraving_chamber.rank.tooltip",
+                "Card rank: higher ranks raise the by-product bonus and reserve more VRAM.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.lora_engraving_chamber.working", "Engraving");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.lora_engraving_chamber.progress",
+                "Engraving: %s / %s ticks");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.lora_engraving_chamber.backdoor_warning",
+                "Poisoned dataset: this batch's card carries a backdoor — cleanse the dataset in the red-team sandbox first.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.red_team_sandbox.working", "Red-teaming");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.red_team_sandbox.status.no_credential",
+                "Jailbreak mining needs a bound API credential card in the import bus.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.red_team_sandbox.status.banned",
+                "429 ban cooldown: the account is refused new cloud rounds and jailbreak rounds.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.red_team_sandbox.status.no_funds",
+                "Insufficient Tokens: the round costs %s and was not started.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.red_team_sandbox.status.tripped",
+                "The provider noticed: the account's 429 cooldown has been tripped.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.lora",
+                "LoRA cards: %s effective / %s foreign-family (idle)");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.cert",
+                "Red-team certification: %s");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.backdoor",
+                "Backdoored LoRA resident: +%s EU/t (extra draw, weaker bonus, scrap noise).");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.cloud_offload_node.api",
+                "API serving: %s Tokens/tick at certification %s");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.telemetry_buffer.tooltip",
                 "Telemetry log buffer: %s / %s. One log per settled batch.");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.telemetry_buffer.full",
@@ -253,6 +294,9 @@ public final class HyperClusterMachines {
                 "Model offline (past its Leaving Soon countdown) — cloud rounds blocked.");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.status.rate_limited_429",
                 "429: over the account's concurrent-round ceiling — new rounds paused.");
+        // 0.6.6: a ban cooldown tripped by jailbreak mining blocks the account at every station.
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.banned",
+                "429 ban cooldown: %s s left — cloud rounds are refused.");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.status.insufficient_funds",
                 "Insufficient Token balance: the round was not started.");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.status.low_power",
@@ -275,7 +319,7 @@ public final class HyperClusterMachines {
         // P03 — HV Micro Burner: logging chain (telemetry log + blank carrier -> edge chip).
         HV_MICRO_BURNER = HyperCluster.REGISTRATE
                 .machine("hv_micro_burner",
-                        holder -> new SimpleTieredMachine(holder, GTValues.HV, defaultTankSizeFunction))
+                        holder -> new MicroBurnerMachine(holder, GTValues.HV, defaultTankSizeFunction))
                 .tier(GTValues.HV)
                 .langValue("HV Micro Burner")
                 .editableUI(SimpleTieredMachine.EDITABLE_UI_CREATOR
@@ -337,6 +381,9 @@ public final class HyperClusterMachines {
                         GTValues.V[GTValues.EV] * 64L, HyperClusterRecipeTypes.TELEMETRY_CHEMICAL_PROCESSING_RECIPES,
                         defaultTankSizeFunction.applyAsInt(GTValues.EV), true))
                 .register();
+
+        // 0.6.6 — the metallurgy and assembly telemetry demonstrators.
+        initIndustryTelemetryMachines();
 
         // 0.2 (0.5 reshape) — EV Data Scrubbing Tower: a large 5×9×5 tiered non-matchbox tower.
         // Bottom 5×2×5 clean-stainless pedestal (controller at layer-2 front, eye height; the
@@ -679,8 +726,11 @@ public final class HyperClusterMachines {
                 "Training");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.progress",
                 "Progress: %s (checkpoint %s%%)");
+        // 0.6.6: the VRAM lines report what the machine really reserved vs. what the room has free.
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.vram",
-                "VRAM: %s TB online / %s TB required");
+                "VRAM: job needs %s TB / reserved %s TB");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.vram_free",
+                "VRAM pool free for this cluster: %s TB");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.ups",
                 "UPS cover: %s");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.ups.covered",
@@ -692,6 +742,11 @@ public final class HyperClusterMachines {
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.state.idle", "");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.state.no_dataset",
                 "Feed a high-purity dataset into the item import bus to start a run.");
+        // 0.6.5 — the circuit picks the trained model; an unknown circuit number refuses to start.
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.model",
+                "Training model: %s (circuit #1–#5 selects the open model)");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.state.no_model",
+                "Unknown model circuit: use programmed circuits #1–#5 to pick the open model to train.");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.state.output_blocked",
                 "Training complete: extract an item from the export bus to release the module.");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.state.no_computation",
@@ -907,6 +962,9 @@ public final class HyperClusterMachines {
                 "Memory online");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.vram_storage_rack.pool",
                 "Cluster memory pool: %s TB (rack maximum %s TB)");
+        // 0.6.6: used / free, i.e. what consumers really booked vs. what is left to reserve.
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.vram_storage_rack.usage",
+                "Reserved: %s TB / Free: %s TB");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.vram_storage_rack.draw",
                 "Module refresh draw: %s");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.vram_storage_rack.state.online", "");
@@ -956,7 +1014,7 @@ public final class HyperClusterMachines {
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.model_line",
                 "Deployed model: %s");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.vram",
-                "VRAM: %s TB required / %s TB in the pool");
+                "VRAM: %s TB reserved / %s TB free in the pool");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.compute",
                 "Compute: %s CWU/t billed / %s CWU/t available");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.deepthink.on",
@@ -1113,6 +1171,51 @@ public final class HyperClusterMachines {
     }
 
     /** Mirrors GTMachines.init(): GTCEu 7.4.0 registers render states of its own machines only. */
+    /**
+     * 0.6.6 — the four single-block telemetry hosts of the metallurgy and assembly chains. They
+     * share one machine class ({@link DomainTelemetryMachine}) and one recipe type per domain.
+     */
+    private static void initIndustryTelemetryMachines() {
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.ev_telemetry_arc_furnace.tooltip",
+                "Settles metallurgy telemetry against real outputs. Base recipe: circuit #1. Chip recipe: circuit #2 (chip is not consumed, double the tempered glass).");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.ev_telemetry_assembler.tooltip",
+                "Settles assembly telemetry against real outputs. Base recipe: circuit #1. Chip recipe: circuit #2 (chip is not consumed, half the fluid pipes).");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_telemetry_circuit_assembler.tooltip",
+                "Settles assembly telemetry against real outputs. Base recipe: circuit #1. Chip recipe: circuit #2 (chip is not consumed, half the resistors).");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.iv_telemetry_laser_engraver.tooltip",
+                "Settles assembly telemetry against real outputs. Base recipe: circuit #1. Chip recipe: circuit #2 (chip is not consumed, half the engraving time).");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.telemetry_metallurgy", "Telemetry Metallurgy");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.telemetry_assembly", "Telemetry Assembly");
+
+        EV_TELEMETRY_ARC_FURNACE = telemetryMachine("ev_telemetry_arc_furnace", "EV Telemetry Arc Furnace",
+                TelemetryDomain.METALLURGY, GTValues.EV, HyperClusterRecipeTypes.TELEMETRY_METALLURGY_RECIPES);
+        EV_TELEMETRY_ASSEMBLER = telemetryMachine("ev_telemetry_assembler", "EV Telemetry Assembler",
+                TelemetryDomain.ASSEMBLY, GTValues.EV, HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES);
+        IV_TELEMETRY_CIRCUIT_ASSEMBLER = telemetryMachine("iv_telemetry_circuit_assembler",
+                "IV Telemetry Circuit Assembler", TelemetryDomain.ASSEMBLY, GTValues.IV,
+                HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES);
+        IV_TELEMETRY_LASER_ENGRAVER = telemetryMachine("iv_telemetry_laser_engraver",
+                "IV Telemetry Laser Engraver", TelemetryDomain.ASSEMBLY, GTValues.IV,
+                HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES);
+    }
+
+    /** One telemetry demonstrator: the tiered template plus the log buffer, on a shared recipe type. */
+    private static MachineDefinition telemetryMachine(String name, String englishName, TelemetryDomain domain,
+                                                      int tier, GTRecipeType type) {
+        return HyperCluster.REGISTRATE
+                .machine(name, holder -> new DomainTelemetryMachine(holder, domain, tier))
+                .tier(tier)
+                .langValue(englishName)
+                .editableUI(TelemetryMachine.telemetryEditableUi(name).apply(HyperCluster.id(name), type))
+                .rotationState(RotationState.NON_Y_AXIS)
+                .recipeType(type)
+                .recipeModifier(GTRecipeModifiers.OC_NON_PERFECT)
+                .workableTieredHullModel(HyperCluster.id("block/machines/" + name))
+                .tooltips(GTMachineUtils.workableTiered(tier, GTValues.V[tier], GTValues.V[tier] * 64L, type,
+                        defaultTankSizeFunction.applyAsInt(tier), true))
+                .register();
+    }
+
     private static void registerRenderStates() {
         // Addon machines register after GTMachines.init(), so their MachineRenderStates never
         // enter MachineDefinition.RENDER_STATE_REGISTRY — the render-state sync payload then
@@ -1126,7 +1229,9 @@ public final class HyperClusterMachines {
                 API_SATELLITE_STATION, LOCAL_FALLBACK_GATEWAY,
                 LIQUID_COOLED_COMPUTE_RACK, UPS_POWER_ARRAY, TENSOR_PRETRAINING_CLUSTER,
                 CLOUD_OFFLOAD_NODE,
-                VRAM_STORAGE_RACK, OPTICAL_FABRIC_SWITCH, MOE_ROUTER_RACK, DATACENTER_HARDWARE_HATCH }) {
+                VRAM_STORAGE_RACK, OPTICAL_FABRIC_SWITCH, MOE_ROUTER_RACK, DATACENTER_HARDWARE_HATCH,
+                EV_TELEMETRY_ARC_FURNACE, EV_TELEMETRY_ASSEMBLER, IV_TELEMETRY_CIRCUIT_ASSEMBLER,
+                IV_TELEMETRY_LASER_ENGRAVER }) {
             for (com.gregtechceu.gtceu.client.model.machine.MachineRenderState renderState : machine
                     .getStateDefinition().getPossibleStates()) {
                 MachineDefinition.RENDER_STATE_REGISTRY.add(renderState);

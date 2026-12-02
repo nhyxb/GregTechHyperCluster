@@ -1,13 +1,19 @@
 package dev.hypercluster.common.data;
 
 import com.gregtechceu.gtceu.api.data.chemical.ChemicalHelper;
+import com.gregtechceu.gtceu.api.data.chemical.material.MarkerMaterials;
 import com.gregtechceu.gtceu.api.data.tag.TagPrefix;
+import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
 import com.gregtechceu.gtceu.common.data.GTBlocks;
+import com.gregtechceu.gtceu.common.data.GTItems;
 import com.gregtechceu.gtceu.common.data.GTMachines;
 import com.gregtechceu.gtceu.common.data.GTMaterials;
 import com.gregtechceu.gtceu.common.data.GTRecipeTypes;
+import com.gregtechceu.gtceu.config.ConfigHolder;
+import com.gregtechceu.gtceu.data.recipe.CustomTags;
 import com.gregtechceu.gtceu.data.recipe.GTCraftingComponents;
 import com.gregtechceu.gtceu.data.recipe.VanillaRecipeHelper;
+import com.gregtechceu.gtceu.data.recipe.builder.GTRecipeBuilder;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.data.recipes.FinishedRecipe;
@@ -17,6 +23,7 @@ import net.minecraft.world.item.Items;
 
 import dev.hypercluster.HyperCluster;
 import dev.hypercluster.common.item.HyperClusterItems;
+import dev.hypercluster.common.item.OpenWeightModuleItem;
 import dev.hypercluster.common.machine.datacenter.IvInferenceHatchMachine;
 
 import static com.gregtechceu.gtceu.api.GTValues.EV;
@@ -36,6 +43,8 @@ public final class HyperClusterRecipes {
         registerMicroBurnerRecipes(provider);
         registerTelemetryOreWashingRecipes(provider);
         registerTelemetryChemicalRecipes(provider);
+        // 0.6.6 — the metallurgy and assembly chains.
+        registerIndustryTelemetryRecipes(provider);
         registerDataScrubbingRecipes(provider);
         registerFineTuningRecipes(provider);
         registerSurvivalRecipes(provider);
@@ -44,6 +53,8 @@ public final class HyperClusterRecipes {
         registerCloudSurvivalRecipes(provider);
         registerLuVRecipes(provider);
         registerTopologyRecipes(provider);
+        registerRedTeamExpansionRecipes(provider);
+        registerIndustrySurvivalRecipes(provider);
         GTRecipeTypes.VACUUM_RECIPES
                 .recipeBuilder(HyperCluster.id("recycle_hot_pcb_coolant"))
                 .inputFluids(HyperClusterFluids.HOT_PCB_COOLANT.getFluid(1000))
@@ -56,6 +67,10 @@ public final class HyperClusterRecipes {
                 'C', GTCraftingComponents.CIRCUIT.get(HV),
                 'B', com.gregtechceu.gtceu.common.data.GTMachines.ITEM_EXPORT_BUS[HV].asStack(1));
     }
+
+    /** The two domains 0.6.6 adds to the telemetry chain. */
+    private static final TelemetryDomain[] INDUSTRY_DOMAINS = { TelemetryDomain.METALLURGY,
+            TelemetryDomain.ASSEMBLY };
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
     // 0.1 chain — micro burner + telemetry ore washing //
@@ -88,6 +103,28 @@ public final class HyperClusterRecipes {
                 .inputItems(new ItemStack(HyperClusterItems.HIGH_PURITY_CHEMICAL_DATASET.get()))
                 .inputItems(new ItemStack(HyperClusterItems.BLANK_CARRIER.get()))
                 .outputItems(new ItemStack(HyperClusterItems.CHEMICAL_EDGE_CHIP.get()))
+                .save(provider);
+
+        // 0.6.6 — the metallurgy and assembly datasets burn into their domain chips the same way.
+        for (TelemetryDomain domain : INDUSTRY_DOMAINS) {
+            HyperClusterRecipeTypes.MICRO_BURNER_RECIPES
+                    .recipeBuilder(HyperCluster.id("burn_" + domain.id() + "_edge_chip"))
+                    .inputItems(new ItemStack(domain.dataset()))
+                    .inputItems(new ItemStack(HyperClusterItems.BLANK_CARRIER.get()))
+                    .outputItems(new ItemStack(domain.edgeChip()))
+                    .save(provider);
+        }
+
+        // 0.6.5 — clone one open-weight module onto a fresh blank carrier: the template module
+        // is notConsumable (kept in its slot), the carrier is consumed, and the clone inherits
+        // the template's whole identity (model id, domain, precision, version, runs) through
+        // WeightCloneRecipeLogic at settlement time.
+        HyperClusterRecipeTypes.MICRO_BURNER_RECIPES
+                .recipeBuilder(HyperCluster.id("clone_open_weight_module"))
+                .notConsumable(new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()))
+                .inputItems(new ItemStack(HyperClusterItems.BLANK_CARRIER.get()))
+                .outputItems(new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()))
+                .duration(256)
                 .save(provider);
     }
 
@@ -262,6 +299,52 @@ public final class HyperClusterRecipes {
                 .outputItems(new ItemStack(HyperClusterItems.CHEMICAL_LORA_CARD.get()))
                 .save(provider);
 
+        // 0.6.6 — the metallurgy and assembly LoRA cards: same contract in their domains. The
+        // chamber's family / rank settings and the dataset's poison flag are written onto the
+        // card at settlement (LoraEngravingRecipeLogic), so the recipe itself stays this plain.
+        for (TelemetryDomain domain : INDUSTRY_DOMAINS) {
+            HyperClusterRecipeTypes.LORA_ENGRAVING_RECIPES
+                    .recipeBuilder(HyperCluster.id("engrave_" + domain.id() + "_lora_card"))
+                    .inputItems(new ItemStack(domain.dataset()))
+                    .inputItems(new ItemStack(HyperClusterItems.BLANK_CARRIER.get()))
+                    .inputItems(new ItemStack(HyperClusterItems.GOLDEN_DATASET.get()))
+                    .inputFluids(GTMaterials.DistilledWater.getFluid(500))
+                    .outputItems(new ItemStack(domain.loraCard()))
+                    .save(provider);
+        }
+
+        // 0.6.6 — merge two same-family, same-rank LoRA cards of different domains into one
+        // merged card. The pair is validated and fused by the chamber before the inputs are
+        // consumed; a bus without a qualifying pair never starts this recipe.
+        HyperClusterRecipeTypes.LORA_ENGRAVING_RECIPES
+                .recipeBuilder(HyperCluster.id("merge_lora_cards"))
+                .inputItems(TelemetryDomain.LORA_CARDS, 2)
+                .outputItems(new ItemStack(HyperClusterItems.MERGED_LORA_CARD.get()))
+                .duration(400)
+                .save(provider);
+
+        // 0.6.5 — quantise a module one step down the one-way FP16 -> INT8 -> INT4 ladder.
+        // The source module is notConsumable (it stays in its slot), the carrier is consumed,
+        // and the output is stamped with the source identity plus the next quant level in
+        // QuantizeRecipeLogic. Circuit #7 = INT8 (from fp16), circuit #8 = INT4 (from int8).
+        for (var step : new String[][] { { OpenWeightModuleItem.QUANT_INT8,
+                OpenWeightModuleItem.QUANT_FP16 },
+                { OpenWeightModuleItem.QUANT_INT4,
+                        OpenWeightModuleItem.QUANT_INT8 } }) {
+            HyperClusterRecipeTypes.LORA_ENGRAVING_RECIPES
+                    .recipeBuilder(HyperCluster.id("quantize_" + step[1]))
+                    .notConsumable(new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()))
+                    .inputItems(new ItemStack(HyperClusterItems.BLANK_CARRIER.get()))
+                    .circuitMeta(step[0].equals(OpenWeightModuleItem.QUANT_INT8) ?
+                            QuantizePlan.CIRCUIT_INT8 : QuantizePlan.CIRCUIT_INT4)
+                    .addData(QuantizePlan.QUANT_DATA, step[0])
+                    .addData(QuantizePlan.QUANT_FROM_DATA, step[1])
+                    .outputItems(new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()))
+                    .EUt(2048)
+                    .duration(200)
+                    .save(provider);
+        }
+
         // Red-team the mining edge chip: corrupted noise serves as adversarial samples; a chip
         // that survives comes out aligned (circuit #4 recipes at 25% less energy).
         HyperClusterRecipeTypes.RED_TEAM_TESTING_RECIPES
@@ -278,6 +361,16 @@ public final class HyperClusterRecipes {
                 .inputItems(new ItemStack(HyperClusterItems.CHEMICAL_EDGE_CHIP.get()))
                 .outputItems(new ItemStack(HyperClusterItems.ALIGNED_CHEMICAL_EDGE_CHIP.get()))
                 .save(provider);
+
+        // 0.6.6 — the metallurgy and assembly chips align the same way.
+        for (TelemetryDomain domain : INDUSTRY_DOMAINS) {
+            HyperClusterRecipeTypes.RED_TEAM_TESTING_RECIPES
+                    .recipeBuilder(HyperCluster.id("align_" + domain.id() + "_edge_chip"))
+                    .inputItems(new ItemStack(HyperClusterItems.CORRUPTED_NOISE.get(), 2))
+                    .inputItems(new ItemStack(domain.edgeChip()))
+                    .outputItems(new ItemStack(domain.alignedChip()))
+                    .save(provider);
+        }
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
@@ -435,6 +528,21 @@ public final class HyperClusterRecipes {
                 .chancedOutput(new ItemStack(HyperClusterItems.GOLDEN_DATASET.get()), "1/10", 0)
                 .addData(IvInferenceHatchMachine.INFERENCE_BOOST_TAG, 1)
                 .save(provider);
+
+        // 0.6.6 — the metallurgy and assembly logs scrub under the same rules (and the same
+        // poisoned-sample roll of ScrubbingRecipeLogic).
+        for (TelemetryDomain domain : INDUSTRY_DOMAINS) {
+            HyperClusterRecipeTypes.DATA_SCRUBBING_RECIPES
+                    .recipeBuilder(HyperCluster.id("scrub_" + domain.id() + "_telemetry_log"))
+                    .inputItems(new ItemStack(domain.log()))
+                    .inputFluids(GTMaterials.DistilledWater.getFluid(1000))
+                    .outputItems(new ItemStack(domain.dataset()))
+                    .outputItems(new ItemStack(HyperClusterItems.CLEAN_DATASET.get()))
+                    .chancedOutput(new ItemStack(HyperClusterItems.CORRUPTED_NOISE.get()), "9/10", 0)
+                    .chancedOutput(new ItemStack(HyperClusterItems.GOLDEN_DATASET.get()), "1/10", 0)
+                    .addData(IvInferenceHatchMachine.INFERENCE_BOOST_TAG, 1)
+                    .save(provider);
+        }
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
@@ -831,5 +939,305 @@ public final class HyperClusterRecipes {
                 'C', GTBlocks.COMPUTER_CASING.get(),
                 'E', GTCraftingComponents.EMITTER.get(LuV),
                 'M', GTCraftingComponents.HULL.get(LuV));
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.6 — metallurgy + assembly: the four single-block telemetry hosts //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * Every batch of the four 0.6.6 telemetry demonstrators mirrors a GTCEu 7.4.0 recipe of its
+     * host machine one-for-one, in the four circuit variants every telemetry machine has: base
+     * (#1), chip (#2, not consumed), LoRA (#3, not consumed) and aligned chip (#4, not consumed).
+     * Each adds one chanced by-product so the LoRA variant has a rare yield to raise; the listed
+     * LoRA chance is the rank-I figure a higher-rank card scales up.
+     *
+     * <ul>
+     * <li>EV Telemetry Arc Furnace — {@code arc_furnace/tempered_glass} (32 EU/t × 60t): the chip
+     * doubles the tempered glass, the aligned chip runs at 24 EU/t.</li>
+     * <li>EV Telemetry Assembler — {@code assembler/stable_titanium_casing} (16 EU/t × 50t): the
+     * chip halves the fluid pipes, the aligned chip runs at 12 EU/t.</li>
+     * <li>IV Telemetry Circuit Assembler — {@code circuit_assembler/electronic_circuit_lv}
+     * (16 EU/t × 200t): the chip halves the resistors, the aligned chip runs at 12 EU/t.</li>
+     * <li>IV Telemetry Laser Engraver — {@code laser_engraver/engrave_ilc_silicon} (128 EU/t ×
+     * 900t): the chip halves the engraving time, the aligned chip runs at 96 EU/t.</li>
+     * </ul>
+     */
+    private static void registerIndustryTelemetryRecipes(java.util.function.Consumer<FinishedRecipe> provider) {
+        ItemStack glassBlock = ChemicalHelper.get(TagPrefix.block, GTMaterials.Glass);
+        ItemStack temperedGlass = GTBlocks.CASING_TEMPERED_GLASS.asStack(1);
+
+        variant(HyperClusterRecipeTypes.TELEMETRY_METALLURGY_RECIPES
+                .recipeBuilder(HyperCluster.id("tempered_glass"))
+                .inputItems(glassBlock)
+                .outputItems(temperedGlass)
+                .chancedOutput(TagPrefix.dust, GTMaterials.Silicon, "1/3", 0), TelemetryDomain.METALLURGY, 1)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_METALLURGY_RECIPES
+                .recipeBuilder(HyperCluster.id("tempered_glass_chip"))
+                .inputItems(glassBlock)
+                .outputItems(temperedGlass.copyWithCount(2))
+                .chancedOutput(TagPrefix.dust, GTMaterials.Silicon, "1/3", 0), TelemetryDomain.METALLURGY, 2)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_METALLURGY_RECIPES
+                .recipeBuilder(HyperCluster.id("tempered_glass_lora"))
+                .inputItems(glassBlock)
+                .outputItems(temperedGlass)
+                .chancedOutput(TagPrefix.dust, GTMaterials.Silicon, "2/3", 0), TelemetryDomain.METALLURGY, 3)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_METALLURGY_RECIPES
+                .recipeBuilder(HyperCluster.id("tempered_glass_aligned"))
+                .inputItems(glassBlock)
+                .outputItems(temperedGlass)
+                .chancedOutput(TagPrefix.dust, GTMaterials.Silicon, "1/3", 0)
+                .EUt(24), TelemetryDomain.METALLURGY, 4)
+                .save(provider);
+
+        int casings = ConfigHolder.INSTANCE.recipes.casingsPerCraft;
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("stable_titanium_casing"))
+                .inputItems(TagPrefix.rotor, GTMaterials.Titanium, 2)
+                .inputItems(TagPrefix.pipeNormalFluid, GTMaterials.Titanium, 4)
+                .inputItems(GTBlocks.CASING_TITANIUM_STABLE.asStack(1))
+                .outputItems(GTBlocks.CASING_ENGINE_INTAKE.asStack(casings))
+                .chancedOutput(TagPrefix.screw, GTMaterials.Titanium, 2, "1/3", 0)
+                .duration(50), TelemetryDomain.ASSEMBLY, 1)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("stable_titanium_casing_chip"))
+                .inputItems(TagPrefix.rotor, GTMaterials.Titanium, 2)
+                .inputItems(TagPrefix.pipeNormalFluid, GTMaterials.Titanium, 2)
+                .inputItems(GTBlocks.CASING_TITANIUM_STABLE.asStack(1))
+                .outputItems(GTBlocks.CASING_ENGINE_INTAKE.asStack(casings))
+                .chancedOutput(TagPrefix.screw, GTMaterials.Titanium, 2, "1/3", 0)
+                .duration(50), TelemetryDomain.ASSEMBLY, 2)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("stable_titanium_casing_lora"))
+                .inputItems(TagPrefix.rotor, GTMaterials.Titanium, 2)
+                .inputItems(TagPrefix.pipeNormalFluid, GTMaterials.Titanium, 4)
+                .inputItems(GTBlocks.CASING_TITANIUM_STABLE.asStack(1))
+                .outputItems(GTBlocks.CASING_ENGINE_INTAKE.asStack(casings))
+                .chancedOutput(TagPrefix.screw, GTMaterials.Titanium, 2, "2/3", 0)
+                .duration(50), TelemetryDomain.ASSEMBLY, 3)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("stable_titanium_casing_aligned"))
+                .inputItems(TagPrefix.rotor, GTMaterials.Titanium, 2)
+                .inputItems(TagPrefix.pipeNormalFluid, GTMaterials.Titanium, 4)
+                .inputItems(GTBlocks.CASING_TITANIUM_STABLE.asStack(1))
+                .outputItems(GTBlocks.CASING_ENGINE_INTAKE.asStack(casings))
+                .chancedOutput(TagPrefix.screw, GTMaterials.Titanium, 2, "1/3", 0)
+                .EUt(12).duration(50), TelemetryDomain.ASSEMBLY, 4)
+                .save(provider);
+
+        int circuits = ConfigHolder.INSTANCE.recipes.harderCircuitRecipes ? 1 : 2;
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("electronic_circuit_lv"))
+                .inputItems(GTItems.BASIC_CIRCUIT_BOARD.get())
+                .inputItems(CustomTags.RESISTORS, 2)
+                .inputItems(TagPrefix.cableGtSingle, GTMaterials.RedAlloy, 2)
+                .inputItems(CustomTags.ULV_CIRCUITS, 2)
+                .outputItems(GTItems.ELECTRONIC_CIRCUIT_LV.get(), circuits)
+                .chancedOutput(GTItems.ELECTRONIC_CIRCUIT_LV.get(), "1/3", 0), TelemetryDomain.ASSEMBLY, 1)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("electronic_circuit_lv_chip"))
+                .inputItems(GTItems.BASIC_CIRCUIT_BOARD.get())
+                .inputItems(CustomTags.RESISTORS, 1)
+                .inputItems(TagPrefix.cableGtSingle, GTMaterials.RedAlloy, 2)
+                .inputItems(CustomTags.ULV_CIRCUITS, 2)
+                .outputItems(GTItems.ELECTRONIC_CIRCUIT_LV.get(), circuits)
+                .chancedOutput(GTItems.ELECTRONIC_CIRCUIT_LV.get(), "1/3", 0), TelemetryDomain.ASSEMBLY, 2)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("electronic_circuit_lv_lora"))
+                .inputItems(GTItems.BASIC_CIRCUIT_BOARD.get())
+                .inputItems(CustomTags.RESISTORS, 2)
+                .inputItems(TagPrefix.cableGtSingle, GTMaterials.RedAlloy, 2)
+                .inputItems(CustomTags.ULV_CIRCUITS, 2)
+                .outputItems(GTItems.ELECTRONIC_CIRCUIT_LV.get(), circuits)
+                .chancedOutput(GTItems.ELECTRONIC_CIRCUIT_LV.get(), "2/3", 0), TelemetryDomain.ASSEMBLY, 3)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("electronic_circuit_lv_aligned"))
+                .inputItems(GTItems.BASIC_CIRCUIT_BOARD.get())
+                .inputItems(CustomTags.RESISTORS, 2)
+                .inputItems(TagPrefix.cableGtSingle, GTMaterials.RedAlloy, 2)
+                .inputItems(CustomTags.ULV_CIRCUITS, 2)
+                .outputItems(GTItems.ELECTRONIC_CIRCUIT_LV.get(), circuits)
+                .chancedOutput(GTItems.ELECTRONIC_CIRCUIT_LV.get(), "1/3", 0)
+                .EUt(12), TelemetryDomain.ASSEMBLY, 4)
+                .save(provider);
+
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("engrave_ilc_silicon"))
+                .inputItems(GTItems.SILICON_WAFER.get())
+                .notConsumable(TagPrefix.lens, MarkerMaterials.Color.Red)
+                .outputItems(GTItems.INTEGRATED_LOGIC_CIRCUIT_WAFER.get())
+                .chancedOutput(GTItems.INTEGRATED_LOGIC_CIRCUIT_WAFER.get(), "1/3", 0)
+                .EUt(128).duration(900), TelemetryDomain.ASSEMBLY, 1)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("engrave_ilc_silicon_chip"))
+                .inputItems(GTItems.SILICON_WAFER.get())
+                .notConsumable(TagPrefix.lens, MarkerMaterials.Color.Red)
+                .outputItems(GTItems.INTEGRATED_LOGIC_CIRCUIT_WAFER.get())
+                .chancedOutput(GTItems.INTEGRATED_LOGIC_CIRCUIT_WAFER.get(), "1/3", 0)
+                .EUt(128).duration(450), TelemetryDomain.ASSEMBLY, 2)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("engrave_ilc_silicon_lora"))
+                .inputItems(GTItems.SILICON_WAFER.get())
+                .notConsumable(TagPrefix.lens, MarkerMaterials.Color.Red)
+                .outputItems(GTItems.INTEGRATED_LOGIC_CIRCUIT_WAFER.get())
+                .chancedOutput(GTItems.INTEGRATED_LOGIC_CIRCUIT_WAFER.get(), "2/3", 0)
+                .EUt(128).duration(900), TelemetryDomain.ASSEMBLY, 3)
+                .save(provider);
+        variant(HyperClusterRecipeTypes.TELEMETRY_ASSEMBLY_RECIPES
+                .recipeBuilder(HyperCluster.id("engrave_ilc_silicon_aligned"))
+                .inputItems(GTItems.SILICON_WAFER.get())
+                .notConsumable(TagPrefix.lens, MarkerMaterials.Color.Red)
+                .outputItems(GTItems.INTEGRATED_LOGIC_CIRCUIT_WAFER.get())
+                .chancedOutput(GTItems.INTEGRATED_LOGIC_CIRCUIT_WAFER.get(), "1/3", 0)
+                .EUt(96).duration(900), TelemetryDomain.ASSEMBLY, 4)
+                .save(provider);
+    }
+
+    /**
+     * Adds a telemetry demonstrator variant's programmed circuit and its (not consumed) catalyst:
+     * #2 the domain edge chip, #3 the domain LoRA card, #4 the aligned domain edge chip.
+     */
+    private static GTRecipeBuilder variant(GTRecipeBuilder builder, TelemetryDomain domain, int circuit) {
+        builder.circuitMeta(circuit);
+        switch (circuit) {
+            case 2 -> builder.notConsumable(new ItemStack(domain.edgeChip()));
+            case 3 -> builder.notConsumable(new ItemStack(domain.loraCard()));
+            case 4 -> builder.notConsumable(new ItemStack(domain.alignedChip()));
+            default -> {}
+        }
+        return builder;
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.6 — red-team bay: poison cleanse, certification, jailbreak mining //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * The red-team sandbox's 0.6.6 rounds. Four groups, told apart by recipe id:
+     *
+     * <ul>
+     * <li><b>清毒</b> ({@code cleanse_<domain>_dataset}): a high-purity dataset plus one corrupted
+     * noise comes back clean — the poisoned-sample flag is gone. {@code patch_*_lora_card} does the
+     * same for a card that was already engraved (two noise).</li>
+     * <li><b>Security certification</b> ({@code certify_module_c/b/a}, circuits #1–#3): the weights
+     * kept in the bus are the not-consumed template; one blank carrier and the adversarial samples
+     * mint a certified copy (A also needs a golden dataset). Written by RedTeamRecipeLogic.</li>
+     * <li><b>Jailbreak mining</b> ({@code jailbreak_mining}, circuit #1; {@code _card}, circuit #2
+     * plus a not-consumed jailbreak patch card): corrupted noise against the cloud models through
+     * the bound API credential card. The round's Tokens are held up front and a finished round may
+     * trip the account's 429 ban cooldown; the finds are rolled by the recipe's chances.</li>
+     * </ul>
+     */
+    private static void registerRedTeamExpansionRecipes(java.util.function.Consumer<FinishedRecipe> provider) {
+        GTRecipeType redTeam = HyperClusterRecipeTypes.RED_TEAM_TESTING_RECIPES;
+        ItemStack noise = new ItemStack(HyperClusterItems.CORRUPTED_NOISE.get());
+
+        for (TelemetryDomain domain : TelemetryDomain.values()) {
+            redTeam.recipeBuilder(HyperCluster.id("cleanse_" + domain.id() + "_dataset"))
+                    .inputItems(new ItemStack(domain.dataset()))
+                    .inputItems(noise.copyWithCount(1))
+                    .outputItems(new ItemStack(domain.dataset()))
+                    .save(provider);
+            redTeam.recipeBuilder(HyperCluster.id("patch_" + domain.id() + "_lora_card"))
+                    .inputItems(new ItemStack(domain.loraCard()))
+                    .inputItems(noise.copyWithCount(2))
+                    .outputItems(new ItemStack(domain.loraCard()))
+                    .save(provider);
+        }
+        redTeam.recipeBuilder(HyperCluster.id("patch_merged_lora_card"))
+                .inputItems(new ItemStack(HyperClusterItems.MERGED_LORA_CARD.get()))
+                .inputItems(noise.copyWithCount(2))
+                .outputItems(new ItemStack(HyperClusterItems.MERGED_LORA_CARD.get()))
+                .save(provider);
+
+        ItemStack module = new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get());
+        redTeam.recipeBuilder(HyperCluster.id("certify_module_c"))
+                .notConsumable(module)
+                .inputItems(noise.copyWithCount(2))
+                .inputItems(new ItemStack(HyperClusterItems.BLANK_CARRIER.get()))
+                .outputItems(module.copyWithCount(1))
+                .circuitMeta(1)
+                .save(provider);
+        redTeam.recipeBuilder(HyperCluster.id("certify_module_b"))
+                .notConsumable(module)
+                .inputItems(noise.copyWithCount(4))
+                .inputItems(new ItemStack(HyperClusterItems.BLANK_CARRIER.get()))
+                .outputItems(module.copyWithCount(1))
+                .circuitMeta(2)
+                .save(provider);
+        redTeam.recipeBuilder(HyperCluster.id("certify_module_a"))
+                .notConsumable(module)
+                .inputItems(noise.copyWithCount(8))
+                .inputItems(new ItemStack(HyperClusterItems.GOLDEN_DATASET.get()))
+                .inputItems(new ItemStack(HyperClusterItems.BLANK_CARRIER.get()))
+                .outputItems(module.copyWithCount(1))
+                .circuitMeta(3)
+                .save(provider);
+
+        ItemStack credential = new ItemStack(HyperClusterItems.API_CREDENTIAL_CARD.get());
+        ItemStack clue = new ItemStack(HyperClusterItems.CLOSED_SOURCE_CLUE.get());
+        ItemStack fragment = new ItemStack(HyperClusterItems.JAILBREAK_FRAGMENT.get());
+        redTeam.recipeBuilder(HyperCluster.id("jailbreak_mining"))
+                .inputItems(noise.copyWithCount(4))
+                .notConsumable(credential)
+                .circuitMeta(1)
+                .chancedOutput(clue, "1/" + dev.hypercluster.common.cloud.JailbreakPlan.CLUE_ONE_IN, 0)
+                .chancedOutput(fragment, "1/" + dev.hypercluster.common.cloud.JailbreakPlan.FRAGMENT_ONE_IN, 0)
+                .save(provider);
+        redTeam.recipeBuilder(HyperCluster.id("jailbreak_mining_card"))
+                .inputItems(noise.copyWithCount(4))
+                .notConsumable(credential)
+                .notConsumable(new ItemStack(HyperClusterItems.JAILBREAK_CARD.get()))
+                .circuitMeta(2)
+                .chancedOutput(clue, "1/" + dev.hypercluster.common.cloud.JailbreakPlan.CARD_CLUE_ONE_IN, 0)
+                .chancedOutput(fragment,
+                        "1/" + dev.hypercluster.common.cloud.JailbreakPlan.CARD_FRAGMENT_ONE_IN, 0)
+                .save(provider);
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.6 — survival crafting of the four telemetry demonstrators //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * Each demonstrator is the plain GTCEu machine upgraded in place with a tier sensor, a second
+     * tier circuit and tier cabling — the same shape as the 0.1 ore washer and the 0.2 chemical
+     * reactor. Vanilla machines, glass, circuits, sensors and cables only: no HPCA, no research
+     * station product.
+     */
+    private static void registerIndustrySurvivalRecipes(java.util.function.Consumer<FinishedRecipe> provider) {
+        telemetryUpgrade(provider, "ev_telemetry_arc_furnace",
+                HyperClusterMachines.EV_TELEMETRY_ARC_FURNACE, GTMachines.ARC_FURNACE[EV], EV);
+        telemetryUpgrade(provider, "ev_telemetry_assembler",
+                HyperClusterMachines.EV_TELEMETRY_ASSEMBLER, GTMachines.ASSEMBLER[EV], EV);
+        telemetryUpgrade(provider, "iv_telemetry_circuit_assembler",
+                HyperClusterMachines.IV_TELEMETRY_CIRCUIT_ASSEMBLER, GTMachines.CIRCUIT_ASSEMBLER[IV], IV);
+        telemetryUpgrade(provider, "iv_telemetry_laser_engraver",
+                HyperClusterMachines.IV_TELEMETRY_LASER_ENGRAVER, GTMachines.LASER_ENGRAVER[IV], IV);
+    }
+
+    private static void telemetryUpgrade(java.util.function.Consumer<FinishedRecipe> provider, String name,
+                                         com.gregtechceu.gtceu.api.machine.MachineDefinition telemetry,
+                                         com.gregtechceu.gtceu.api.machine.MachineDefinition vanilla, int tier) {
+        VanillaRecipeHelper.addShapedRecipe(provider, true, HyperCluster.id(name), telemetry.asStack(1),
+                " S ",
+                "CMC",
+                "GWG",
+                'S', GTCraftingComponents.SENSOR.get(tier),
+                'C', GTCraftingComponents.CIRCUIT.get(tier),
+                'M', vanilla.asStack(1),
+                'G', Items.GLASS,
+                'W', GTCraftingComponents.CABLE.get(tier));
     }
 }

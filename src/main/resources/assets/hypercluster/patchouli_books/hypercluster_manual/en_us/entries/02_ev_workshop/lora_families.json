@@ -1,0 +1,22 @@
+{
+  "name": "0.6.6 · LoRA Families, Ranks & Merging",
+  "category": "hypercluster:02_ev_workshop",
+  "icon": "hypercluster:merged_lora_card",
+  "sortnum": 6,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Since 0.6.6 every LoRA card carries a contract:$(li)$(#0E7490)Family$(): Qwen / DeepSeek / GLM. A card only takes effect on a model of its family; in a MoE router deploying another family it sits idle (no VRAM, no effect).$(li)$(#0E7490)Rank$(): low / mid / high.$(li)$(#0E7490)Domains$(): mining / chemical / metallurgy / assembly, or several on a merged card.$(br2)An untagged pre-0.6.6 card counts as $(item)Qwen, rank I$(), so old worlds keep working."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Ranks: dearer and stronger",
+      "text": "The chamber has two buttons: $(bold)family$() and $(bold)rank$() decide what every card engraved there carries.$(br2)$(li)Low: ×2 by-product bonus, base VRAM.$(li)Mid: ×3 bonus, 1.5× VRAM.$(li)High: ×4 bonus, 2× VRAM.$(br2)If the high-purity dataset mixes poisoned samples the card carries a $(bold)backdoor$() — see the red-team entry."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Merging same-family cards",
+      "text": "Two cards of the $(bold)same family and rank covering different domains$() fed into the chamber (recipe $(item)merge_lora_cards$()) fuse into one $(item)Merged LoRA Card$():$(li)both domains take effect,$(li)at 75% of the rank bonus,$(li)in $(bold)one$() router slot for 75% of two cards' VRAM.$(br2)Different families, different ranks, the same domain twice, or an already merged card never merge."
+    }
+  ]
+}

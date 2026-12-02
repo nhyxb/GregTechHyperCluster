@@ -1,6 +1,8 @@
 package dev.hypercluster.common.machine.training;
 
 import dev.hypercluster.common.machine.datacenter.LiquidDatacenterRating;
+import dev.hypercluster.common.model.AIModelDefinition;
+import dev.hypercluster.common.model.AIModels;
 
 /**
  * 0.6 · tensor pretraining and outsourced-compute contract (pure, GameTest-assertable).
@@ -59,6 +61,12 @@ public final class TrainingRating {
 
     /** The training domain of the chemical chain. */
     public static final String DOMAIN_CHEMICAL = "chemical";
+
+    /** 0.6.6 — the training domain of the metallurgy chain. */
+    public static final String DOMAIN_METALLURGY = "metallurgy";
+
+    /** 0.6.6 — the training domain of the assembly chain. */
+    public static final String DOMAIN_ASSEMBLY = "assembly";
 
     /** The only precision this version exports (the plan's fixed-weight template). */
     public static final String PRECISION = "fp16";
@@ -128,6 +136,61 @@ public final class TrainingRating {
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.5 — per-model training scale + circuit selection //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * 0.6.5 — the open model a pretraining run trains, picked by the import bus's programmed
+     * circuit configuration: 1 (or no circuit) = Qwen 9187 Pro-Max-Ultra, 2 = DeepSeek Flash,
+     * 3 = DeepSeek Pro, 4 = GLM Flash, 5 = GLM Max. {@code null} for an out-of-range config.
+     */
+    public static AIModelDefinition trainingModelOfCircuit(int circuit) {
+        return switch (circuit) {
+            case 1, 0 -> AIModels.QWEN_9187_PRO_MAX_ULTRA;
+            case 2 -> AIModels.DEEPSEEK_V6767_FLASH;
+            case 3 -> AIModels.DEEPSEEK_V6767_PRO;
+            case 4 -> AIModels.GLM_2333_FLASH;
+            case 5 -> AIModels.GLM_2333_MAX;
+            default -> null;
+        };
+    }
+
+    /**
+     * 0.6.5 — training ticks for one model: the base run scaled by the model's VRAM volume
+     * (16 TB Qwen = base; a 32 TB model takes twice the ticks, a 64 TB one four times).
+     */
+    public static int scaledTrainingTicks(AIModelDefinition model) {
+        if (model == null) {
+            return BASE_TRAINING_TICKS;
+        }
+        return Math.max(1, Math.round(BASE_TRAINING_TICKS * model.vramTerabytes() / 16.0f));
+    }
+
+    /**
+     * 0.6.5 — the VRAM a training job occupies in the cluster pool: the model's own footprint
+     * (a 96 TB Qwen run holds the weights it trains; bigger models proportionally more), the
+     * same 体量差异化 the tick/CWU scaling follows.
+     */
+    public static int scaledJobVram(AIModelDefinition model) {
+        if (model == null) {
+            return dev.hypercluster.common.machine.datacenter.VramRating.TRAINING_JOB_TB;
+        }
+        return Math.max(dev.hypercluster.common.machine.datacenter.VramRating.TRAINING_JOB_TB,
+                model.vramTerabytes() * 6);
+    }
+
+    /**
+     * 0.6.5 — CWU/t a training run pulls, scaled by the model's VRAM volume the same way: a
+     * 32 TB job drinks twice the 16 TB baseline, so bigger models really cost more to train.
+     */
+    public static int scaledTrainingCWUt(AIModelDefinition model) {
+        if (model == null) {
+            return TRAINING_CWUT;
+        }
+        return Math.max(TRAINING_CWUT, Math.round(TRAINING_CWUT * model.vramTerabytes() / 16.0f));
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
     // Outsourced compute payout //
     ///////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -136,11 +199,21 @@ public final class TrainingRating {
      * Inverse-PUE: a cooler room (lower PUE) pays more per CWU/t for the same silicon.
      */
     public static long offloadTokensPerTick(int cwut, double pue) {
+        return offloadTokensPerTick(cwut, pue, dev.hypercluster.common.item.OpenWeightModuleItem.CERT_NONE);
+    }
+
+    /**
+     * 0.6.6 — the same payout scaled by the red-team certification of the model the room has
+     * resident (A/B/C, 0 = none): a certified model negotiates a higher unit price for the same
+     * silicon (等级越高单价越高).
+     */
+    public static long offloadTokensPerTick(int cwut, double pue, int certification) {
         if (cwut <= 0) {
             return 0L;
         }
         double coefficient = pue <= 0 ? 1.0 : (LiquidDatacenterRating.PUE_TIER_III / pue);
-        double tokens = cwut * OFFLOAD_TOKEN_PER_CWU * coefficient;
+        double tokens = cwut * OFFLOAD_TOKEN_PER_CWU * coefficient *
+                dev.hypercluster.common.cloud.CloudPricing.certificationMultiplier(certification);
         return Math.max(1L, Math.round(tokens));
     }
 

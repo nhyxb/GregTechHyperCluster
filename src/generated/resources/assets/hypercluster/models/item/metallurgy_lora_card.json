@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "hypercluster:item/metallurgy_lora_card"
+  }
+}

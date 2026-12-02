@@ -203,8 +203,8 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         this.credentialSlot.setFilter(
                 stack -> stack.is(HyperClusterItems.API_CREDENTIAL_CARD.get()));
         this.sellSlot = new CustomItemStackHandler(1);
-        this.sellSlot.setFilter(stack -> stack.is(HyperClusterItems.HIGH_PURITY_MINING_DATASET.get()) ||
-                stack.is(HyperClusterItems.HIGH_PURITY_CHEMICAL_DATASET.get()));
+        // 0.6.6: the station buys every domain's high-purity dataset and jailbreak-mining intel.
+        this.sellSlot.setFilter(CloudPricing::isStationGoods);
         this.cardSlot = new CustomItemStackHandler(1);
         this.cardSlot.setFilter(stack -> stack.is(HyperClusterItems.TOKEN_CREDIT_CARD.get()));
         this.inputSlot = new CustomItemStackHandler(1);
@@ -462,18 +462,16 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         }
 
         ItemStack stack;
-        while (!(stack = MultiblockItemBuses.take(this,
-                candidate -> candidate.is(HyperClusterItems.HIGH_PURITY_MINING_DATASET.get()) ||
-                        candidate.is(HyperClusterItems.HIGH_PURITY_CHEMICAL_DATASET.get()),
-                64, false)).isEmpty()) {
+        while (!(stack = MultiblockItemBuses.take(this, CloudPricing::isStationGoods, 64, false)).isEmpty()) {
             creditSale(owner, ledger, stack);
         }
     }
 
     private void creditSale(UUID owner, CloudTokenLedger ledger, ItemStack stack) {
-        long pricePer = stack.is(HyperClusterItems.HIGH_PURITY_MINING_DATASET.get()) ?
-                CloudPricing.MINING_DATASET_SALE_PRICE : CloudPricing.CHEMICAL_DATASET_SALE_PRICE;
-        ledger.credit(owner, pricePer * stack.getCount());
+        long pricePer = CloudPricing.salePrice(stack);
+        if (pricePer > 0) {
+            ledger.credit(owner, pricePer * stack.getCount());
+        }
     }
 
     /** One working tick of the active round: EU first, then progress, then completion. */
@@ -852,6 +850,14 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
                     CloudTokenLedger ledger = ledger();
                     UUID owner = accountOwner();
                     if (owner != null) {
+                        // 0.6.6: a 429 ban cooldown tripped by jailbreak mining blocks the account.
+                        long banTicks = ledger.banRemainingTicks(owner);
+                        if (banTicks > 0) {
+                            lines.add(Component.translatable("hypercluster.machine.api_satellite_station.banned",
+                                    Component.literal(String.valueOf((banTicks + 19) / 20))
+                                            .withStyle(ChatFormatting.RED))
+                                    .withStyle(ChatFormatting.RED));
+                        }
                         lines.add(Component.translatable("hypercluster.machine.api_satellite_station.balance",
                                 Component.literal(FormattingUtil.formatNumbers(ledger.balance(owner)))
                                         .withStyle(ChatFormatting.GOLD),

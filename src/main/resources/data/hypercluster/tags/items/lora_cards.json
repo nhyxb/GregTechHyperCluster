@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "hypercluster:mining_lora_card",
+    "hypercluster:chemical_lora_card",
+    "hypercluster:metallurgy_lora_card",
+    "hypercluster:assembly_lora_card"
+  ]
+}

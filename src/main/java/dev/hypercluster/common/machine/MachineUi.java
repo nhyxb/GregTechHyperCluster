@@ -3,8 +3,10 @@ package dev.hypercluster.common.machine;
 import com.gregtechceu.gtceu.api.gui.GuiTextures;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IDisplayUIMachine;
 
+import com.lowdragmc.lowdraglib.gui.texture.GuiTextureGroup;
 import com.lowdragmc.lowdraglib.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib.gui.texture.TextTexture;
+import com.lowdragmc.lowdraglib.gui.widget.ButtonWidget;
 import com.lowdragmc.lowdraglib.gui.widget.ComponentPanelWidget;
 import com.lowdragmc.lowdraglib.gui.widget.DraggableScrollableWidgetGroup;
 import com.lowdragmc.lowdraglib.gui.widget.ImageWidget;
@@ -14,6 +16,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public final class MachineUi {
 
@@ -67,5 +70,19 @@ public final class MachineUi {
                 .setType(TextTexture.TextType.ROLL_ALWAYS)
                 .setDropShadow(false)
                 .setColor(0xff1d252b));
+    }
+
+    /** A flat 18 px settings button whose rolling label is read live, used for per-machine options. */
+    public static ButtonWidget button(int x, int y, int width, Supplier<Component> label, String tooltipKey,
+                                      Runnable action) {
+        TextTexture text = new TextTexture(() -> label.get().getString())
+                .setWidth(width - 6)
+                .setType(TextTexture.TextType.ROLL_ALWAYS)
+                .setDropShadow(false)
+                .setColor(0xff1d252b);
+        ButtonWidget button = new ButtonWidget(x, y, width, 18, new GuiTextureGroup(GuiTextures.BUTTON, text),
+                click -> action.run());
+        button.setHoverTooltips(Component.translatable(tooltipKey));
+        return button;
     }
 }

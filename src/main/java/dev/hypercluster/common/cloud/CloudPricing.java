@@ -1,7 +1,12 @@
 package dev.hypercluster.common.cloud;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+
+import dev.hypercluster.common.data.TelemetryDomain;
+import dev.hypercluster.common.item.HyperClusterItems;
+import dev.hypercluster.common.item.OpenWeightModuleItem;
 
 /**
  * 0.4 · closed-source cloud pricing and signal physics (pure, GameTest-assertable statics).
@@ -52,6 +57,34 @@ public final class CloudPricing {
 
     /** Sale price of one high-purity chemical dataset uploaded at a station. */
     public static final long CHEMICAL_DATASET_SALE_PRICE = 50_000L;
+
+    /** 0.6.6 — sale price of one high-purity dataset of the metallurgy or assembly domain. */
+    public static final long INDUSTRY_DATASET_SALE_PRICE = 50_000L;
+
+    /** 0.6.6 — sale price of one closed-source clue (jailbreak-mining intel). */
+    public static final long CLUE_SALE_PRICE = 150_000L;
+
+    /** 0.6.6 — sale price of one jailbreak fragment (the rare jailbreak-mining find). */
+    public static final long JAILBREAK_FRAGMENT_SALE_PRICE = 600_000L;
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.6 — security certification and what a model earns outward //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /** Unit-price multiplier of a C-certified model (one adversarial red-team pass). */
+    public static final double CERT_C_MULTIPLIER = 1.2;
+
+    /** Unit-price multiplier of a B-certified model (a thorough adversarial pass). */
+    public static final double CERT_B_MULTIPLIER = 1.5;
+
+    /** Unit-price multiplier of an A-certified model (a strict audit: the highest price tier). */
+    public static final double CERT_A_MULTIPLIER = 2.0;
+
+    /** Tokens one tick of serving a deployed model to outside callers earns before certification. */
+    public static final long API_TOKENS_PER_TICK = 120L;
+
+    /** CWU/t the room must spare for one tick of outward API serving (booked like a rental). */
+    public static final int API_SERVING_CWUT = 8;
 
     /** Cache-hit rate: a consecutive round with the identical cache key costs 10%. */
     public static final double CACHE_RATE = 0.1;
@@ -160,6 +193,57 @@ public final class CloudPricing {
     public static long demoTaskPrice(InferenceTier tier, boolean cacheHit, boolean batch,
                                      boolean highAlt) {
         return taskPrice(BASE_TASK_PRICE, tier, cacheHit, batch, highAlt);
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.6 — station intake: datasets of every domain and jailbreak-mining intel //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /** What a station pays for one unit of {@code stack}; 0 for anything it does not buy. */
+    public static long salePrice(ItemStack stack) {
+        TelemetryDomain domain = TelemetryDomain.ofDataset(stack);
+        if (domain != null) {
+            return domain == TelemetryDomain.MINING ? MINING_DATASET_SALE_PRICE :
+                    domain == TelemetryDomain.CHEMICAL ? CHEMICAL_DATASET_SALE_PRICE :
+                            INDUSTRY_DATASET_SALE_PRICE;
+        }
+        if (stack.is(HyperClusterItems.CLOSED_SOURCE_CLUE.get())) {
+            return CLUE_SALE_PRICE;
+        }
+        if (stack.is(HyperClusterItems.JAILBREAK_FRAGMENT.get())) {
+            return JAILBREAK_FRAGMENT_SALE_PRICE;
+        }
+        return 0L;
+    }
+
+    /** True when a station buys {@code stack} (a high-purity dataset or jailbreak-mining intel). */
+    public static boolean isStationGoods(ItemStack stack) {
+        return TelemetryDomain.isDataset(stack) || stack.is(HyperClusterItems.CLOSED_SOURCE_CLUE.get()) ||
+                stack.is(HyperClusterItems.JAILBREAK_FRAGMENT.get());
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.6 — security certification (A/B/C) and the price of a model's work //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * Unit-price multiplier of a model's red-team certification: none ×1, C
+     * {@value #CERT_C_MULTIPLIER}, B {@value #CERT_B_MULTIPLIER}, A {@value #CERT_A_MULTIPLIER}.
+     * The same ladder lifts compute outsourcing and outward API serving (等级越高单价越高).
+     */
+    public static double certificationMultiplier(int certification) {
+        return switch (Math.max(OpenWeightModuleItem.CERT_NONE, Math.min(OpenWeightModuleItem.CERT_A,
+                certification))) {
+            case OpenWeightModuleItem.CERT_A -> CERT_A_MULTIPLIER;
+            case OpenWeightModuleItem.CERT_B -> CERT_B_MULTIPLIER;
+            case OpenWeightModuleItem.CERT_C -> CERT_C_MULTIPLIER;
+            default -> 1.0;
+        };
+    }
+
+    /** Tokens one tick of serving a {@code certification}-grade model to outside callers earns. */
+    public static long apiTokensPerTick(int certification) {
+        return Math.round(API_TOKENS_PER_TICK * certificationMultiplier(certification));
     }
 
     /**

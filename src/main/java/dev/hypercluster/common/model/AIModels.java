@@ -2,6 +2,7 @@ package dev.hypercluster.common.model;
 
 import dev.hypercluster.common.model.AIModelDefinition.Camp;
 import dev.hypercluster.common.model.AIModelDefinition.Catalog;
+import dev.hypercluster.common.model.AIModelDefinition.Family;
 import dev.hypercluster.common.model.AIModelDefinition.Trait;
 
 /**
@@ -16,17 +17,24 @@ import dev.hypercluster.common.model.AIModelDefinition.Trait;
  * <li>{@code qwen_9187_pro_max_ultra} — 16 TB + 4 TB per LoRA, 2–4 CWU/t per card. Bound to the
  * local fallback gateway its fallback is only <b>1.5×</b> slower instead of the model-less 4×,
  * and cross-domain runs skip the overfitting penalty. Four LoRA slots in the router carry the
- * 0.2.1 mining/chemical LoRA specialisations. Runs on IV air-cooled rooms too.</li>
+ * domain LoRA specialisations. Runs on IV air-cooled rooms too.</li>
  * <li>{@code deepseek_v6767_flash} — 32 TB. MoE sparse activation: only <b>25%</b> of the nominal
- * CWU/t is billed, built for steady high-concurrency runs.</li>
+ * CWU/t is billed, built for steady high-concurrency runs. Two LoRA slots.</li>
  * <li>{@code deepseek_v6767_pro} — 64 TB, keeps the 25% sparse discount and unlocks
  * <b>DeepThink</b> (an extra 16 TB while charged) which forces probability by-products to
- * <b>100%</b>. Going over the switch bandwidth trips the 503 busy cooldown first.</li>
+ * <b>100%</b>. Two LoRA slots. Going over the switch bandwidth trips the 503 busy cooldown
+ * first.</li>
  * <li>{@code glm_2333_flash} — 24 TB, 4 CWU/t. Machine-room inspection: brownout
- * (&lt; 20% stored) auto-protective sleep and waived maintenance.</li>
+ * (&lt; 20% stored) auto-protective sleep and waived maintenance. Two LoRA slots of 6 TB.</li>
  * <li>{@code glm_2333_max} — 48 TB, 8 CWU/t. Top-tier agent tool calling: stops and restarts
- * associated multiblocks on jam / starvation.</li>
+ * associated multiblocks on jam / starvation. Three LoRA slots.</li>
  * </ol>
+ *
+ * <p>
+ * <b>0.6.6 · families.</b> Every open model belongs to a {@link Family} (Qwen / DeepSeek / GLM),
+ * and since 0.6.6 every open model has LoRA slots. A LoRA card is engraved for one family and
+ * only takes effect on a model of that family; all four telemetry domains (mining, chemical,
+ * metallurgy, assembly) are served by every open model.
  *
  * <p>
  * <b>API camp</b> (dialled through the satellite ground station, Tokens only, <b>zero local
@@ -51,12 +59,16 @@ public final class AIModels {
     // Open camp //
     ///////////////////////////////////////////////////////////////////////////////////////////////
 
+    /** Every telemetry domain an open model serves (the complete four-domain set since 0.6.6). */
+    private static final String[] ALL_DOMAINS = { "mining", "chemical", "metallurgy", "assembly" };
+
     /** Qwen 9187 Pro-Max-Ultra: the LoRA-capable flagship with the best local fallback. */
     public static final AIModelDefinition QWEN_9187_PRO_MAX_ULTRA = AIModelDefinition
             .builder("qwen_9187_pro_max_ultra", "hypercluster.model.qwen_9187_pro_max_ultra", Camp.LOCAL)
+            .family(Family.QWEN)
             .vram(16)
             .cwu(4)
-            .domains("mining", "chemical")
+            .domains(ALL_DOMAINS)
             .traits(Trait.LORA_SLOTS)
             .loraSlots(4, 4, 4)
             // With a model bound the gateway degrades 1.5x instead of the modelless 4x.
@@ -66,40 +78,48 @@ public final class AIModels {
     /** DeepSeek-V6767 Flash: sparse MoE built for cheap steady throughput. */
     public static final AIModelDefinition DEEPSEEK_V6767_FLASH = AIModelDefinition
             .builder("deepseek_v6767_flash", "hypercluster.model.deepseek_v6767_flash", Camp.LOCAL)
+            .family(Family.DEEPSEEK)
             .vram(32)
             .cwu(8)
-            .domains("mining", "chemical")
-            .traits(Trait.MOE_SPARSE)
+            .domains(ALL_DOMAINS)
+            .traits(Trait.MOE_SPARSE, Trait.LORA_SLOTS)
             .sparseCwuPercent(25)
+            .loraSlots(2, 4, 4)
             .build();
 
     /** DeepSeek-V6767 Pro: sparse MoE plus the DeepThink charge switch. */
     public static final AIModelDefinition DEEPSEEK_V6767_PRO = AIModelDefinition
             .builder("deepseek_v6767_pro", "hypercluster.model.deepseek_v6767_pro", Camp.LOCAL)
+            .family(Family.DEEPSEEK)
             .vram(64)
             .cwu(16)
-            .domains("mining", "chemical")
-            .traits(Trait.MOE_SPARSE, Trait.DEEP_THINK)
+            .domains(ALL_DOMAINS)
+            .traits(Trait.MOE_SPARSE, Trait.DEEP_THINK, Trait.LORA_SLOTS)
             .sparseCwuPercent(25)
             .deepThinkVram(16)
+            .loraSlots(2, 4, 4)
             .build();
 
     /** GLM-2333 Flash: machine-room inspection and brownout auto-protective sleep. */
     public static final AIModelDefinition GLM_2333_FLASH = AIModelDefinition
             .builder("glm_2333_flash", "hypercluster.model.glm_2333_flash", Camp.LOCAL)
+            .family(Family.GLM)
             .vram(24)
             .cwu(4)
-            .domains("mining", "chemical")
-            .traits(Trait.ROOM_INSPECTION)
+            .domains(ALL_DOMAINS)
+            .traits(Trait.ROOM_INSPECTION, Trait.LORA_SLOTS)
+            .loraSlots(2, 6, 4)
             .build();
 
     /** GLM-2333 Max: top-tier agent tool calling over associated multiblocks. */
     public static final AIModelDefinition GLM_2333_MAX = AIModelDefinition
             .builder("glm_2333_max", "hypercluster.model.glm_2333_max", Camp.LOCAL)
+            .family(Family.GLM)
             .vram(48)
             .cwu(8)
-            .domains("mining", "chemical")
-            .traits(Trait.AGENT_TOOL_CALLS)
+            .domains(ALL_DOMAINS)
+            .traits(Trait.AGENT_TOOL_CALLS, Trait.LORA_SLOTS)
+            .loraSlots(3, 4, 4)
             .build();
 
     ///////////////////////////////////////////////////////////////////////////////////////////////

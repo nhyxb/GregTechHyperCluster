@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=east": {
+      "model": "hypercluster:block/machine/ev_telemetry_arc_furnace",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "hypercluster:block/machine/ev_telemetry_arc_furnace"
+    },
+    "facing=south": {
+      "model": "hypercluster:block/machine/ev_telemetry_arc_furnace",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "hypercluster:block/machine/ev_telemetry_arc_furnace",
+      "y": 270
+    }
+  }
+}

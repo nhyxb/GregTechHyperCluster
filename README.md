@@ -39,7 +39,7 @@ source env.fish
 ./gradlew runGametest
 ```
 
-资源生成输出在 `src/generated/resources/`，构建产物在 `build/libs/`。首次构建会下载 Gradle 和开发依赖。在启用命令的测试世界里可用 `/give @s hypercluster:mining_telemetry_log` 验证物品注册和模型。`runGametest` 以 headless 方式跑全部回归（Forge GameTestServer，目前 **92** 个用例，覆盖物品/配方、P02 结算探针、P03/P04 闭环与边界、P05/P06 生存配方存在性、0.2 EV 数据工坊全链、0.2.1 微调与红队对齐链、0.3 IV 智算机房全链、0.4 IV 闭源云全链、0.5 视觉与结构、0.6 系列 LuV 智算/拓扑/模型注册表/机房总线、0.6.3 音效注册与 MoE 发光大屏）。
+资源生成输出在 `src/generated/resources/`，构建产物在 `build/libs/`。首次构建会下载 Gradle 和开发依赖。在启用命令的测试世界里可用 `/give @s hypercluster:mining_telemetry_log` 验证物品注册和模型。`runGametest` 以 headless 方式跑全部回归（Forge GameTestServer，目前 **114** 个用例，覆盖物品/配方、P02 结算探针、P03/P04 闭环与边界、P05/P06 生存配方存在性、0.2 EV 数据工坊全链、0.2.1 微调与红队对齐链、0.3 IV 智算机房全链、0.4 IV 闭源云全链、0.5 视觉与结构、0.6 系列 LuV 智算/拓扑/模型注册表/机房总线、0.6.3 音效注册与 MoE 发光大屏、0.6.6 显存预留防双花 / 四领域遥测 / LoRA 家族阶数合并 / 红队投毒认证越狱（含中毒批次真实结算））。
 
 > **`runGametest` 环境要求（0.4 起）**：`run/gametest/server.properties` 须为 `level-type=minecraft\:flat`（gametest 场地固定在 y=-60，`normal` 世界会在其上方生成天然岩层，遮挡 0.4 卫星站的馈源露天校验）；且 gametest 世界在多次运行之间持久化，重跑前建议删除 `run/gametest/world` 以清掉历史残留结构与账本状态。
 
@@ -147,6 +147,24 @@ source env.fish
 - **0.6.0 · LuV 智算与训练**：`liquid_rack_casing` / `ups_battery_casing` 结构方块（原生 LDLib CTM）、`luv_liquid_blade` / `open_weight_module` 物品；`liquid_cooled_compute_rack`（5×5×3，4 刀片 0→64 CWU/t，PUE **1.20**，**冷却液是真实输入**：每 tick 喝 1 mB 蒸馏水或 PCB 冷却液，断液 20 tick 容错后归零）、`ups_power_array`（5×4×3，满 4,000,000 EU，**60 s 备电**）、`tensor_pretraining_cluster`（7×6×7 阶梯收腰，2400 t 训练，**每 25% 落 NBT Checkpoint**，OOM 显存闸门，UPS 保护续训）、`cloud_offload_node`（LuV 部件，租富余算力折算 Token）。
 - **0.6.1 · 机房拓扑 + TB 显存 + 模型注册表**：`vram_rack_casing` / `optical_switch_casing`（原生 CTM）、`iv_hbm_module`(4 TB) / `luv_hbm_module`(16 TB) / `jailbreak_card` 物品；`vram_storage_rack`（5×5×3，4 槽）、`optical_fabric_switch`（5×4×3，聚合 128 CWU/t，超限 **503 + 300 ticks**）、`moe_router_rack`（5×5×5，部署槽 + 4 LoRA + DeepThink）；`AIModelDefinition` / `AIModels` 运行时注册表，**10 台模型**分 `LOCAL` / `API` 两阵营（本地占显存零 Token，API 零本地显存计 Token）。
 - **0.6.2 · 物理总线与光缆网络**：批量物料改走 GTCEu 原生 `IMPORT_ITEMS` / `EXPORT_ITEMS`；刀片、HBM、权重、LoRA 等驻留硬件经支持 Forge 物品能力的**机房硬件仓**装卸，旧存档装仓口即可取回已装载硬件。底座必须压在同一片正交连通、同高、无缺口的矩形架空地板上（短边 ≥5、长边 ≤24、长宽比 ≤3:1）。跨房及对外用算走原生算力传输仓 + 连续光学管道 + 原生算力接收仓，**断链归零**。
+
+## 0.6.5 内容（模型身份固化 + 权重量化 + 真实部署）
+
+- **模型身份固化**：开放权重模块 NBT 新增 `hc_model`（具体模型 ID）与 `hc_quant`（`fp16`/`int8`/`int4`）；预训练集群用编程电路 #1–#5 选定要训练的具体开源模型（1=Qwen 9187，2=DeepSeek Flash，3=DeepSeek Pro，4=GLM Flash，5=GLM Max），训练时长与能耗按模型体量（VRAM TB）缩放，导出的权重模块 NBT 携带该模型 ID。
+- **权重量化**：微调刻录舱新增两条单向量化配方（编程电路 #7=FP16→INT8、#8=INT8→INT4）：每降一档部署显存减半，INT4 强制禁用 DeepThink（量化剪掉反思头）；量化不可逆。
+- **真实部署**：MoE 路由器删除「切换本地模型」按钮——部署模型完全由槽位权重模块的 NBT 身份决定；上线前增加按显存体积计算的 LOADING 冷启动读条（每 0.5 TB 一个 tick，Qwen 16 TB ≈ 32 s），未装完不提供推理，断电/换卡重置进度。
+- **顺手修复**：MoeScreenRender 在东西朝向（EAST/WEST）下大屏水平镜像的渲染缺陷——两个朝向现在翻转纹理 U 轴，画面从任何水平朝向看都是正的。
+
+## 0.6.6 内容（显存防双花 + 四领域遥测 + LoRA 舱扩展 + 红队扩展）
+
+- **显存真实占用（防双花）**：预训练集群与 MoE 路由柜不再"只问容量"——每个消费者在自己相连的显存机柜里**真实预订**所需的 TB。预订写进机柜持久化账本：另一台机器只看到扣除后的余量，不够就 **OOM**；停机（软锤）、拆毁、区块卸载、拔卡/逐出、训练完成都会立即释放；拔 HBM 条会按实装容量收缩账本，**永远不会承诺多于实装**。显存柜与两台消费者 UI 都显示「已占用 / 可用 TB」。
+- **四大工业领域**：遥测链补上**冶金**（EBF / 合金高炉 / 真空冷冻机 / 电弧炉）与**装配**（组装机 / 电路组装机 / 装配线 / 激光蚀刻机）。每个领域五件套齐备（遥测日志、高纯数据集、边缘芯片、对齐芯片、LoRA 卡），全部接入**通用遥测仓**（按宿主配方类型自动判域）与 **IV 推理维护仓**（四领域芯片与 LoRA 卡都认）。新增 2 个配方类型与 4 台单方块自产遥测机（每台基础/芯片/LoRA/对齐四变体）。
+- **LoRA 舱扩展**：LoRA 卡新增 NBT 契约——**家族绑定**（Qwen / DeepSeek / GLM，插到别的家族无效；无标签旧卡按 Qwen 兼容）、**Rank 阶数**（低/中/高阶，加成更强但占更多显存）、**同家族跨领域合并**（`merge_lora_cards`：两边生效、加成 75%、一槽位、显存 75%）。MoE 路由柜新增两个 LoRA 槽位族别显示；所有开放模型自 0.6.6 起都带 LoRA 槽。
+- **红队扩展**：
+  - **投毒检测**：清洗塔 1/8 概率把中毒样本混进高纯数据集；直接刻 LoRA 会带**可控后门**（额外 +2048 EU/t、加成减半、少量噪点副产，**不炸机**），红队舱可用 `cleanse_*_dataset` / `patch_*_lora_card` 清毒。
+  - **安全认证 A/B/C**：`certify_module_c/b/a` 给开放权重模块打认证（只升不降），算力外包与 API 出口单价按 C ×1.2 / B ×1.5 / A ×2.0 提升。
+  - **越狱挖掘**：对闭源模型跑对抗挖掘（先扣 Token 4 万 / 带越狱补丁 6 万），产出闭源线索与稀有越狱碎片；每回合有概率触发 **429 封号冷却**（5 分钟，持久化，期间该账户所有卫星站拒绝云回合，本地兜底仍接单）。
+- **版本号**：`0.6.6`；新增/变更语言键中英双语齐备，手册新增 4 篇（中英各一）。
 
 ## 0.6.3 内容（8 组音效 + MoE 6×6 鲸娘发光大屏）
 
