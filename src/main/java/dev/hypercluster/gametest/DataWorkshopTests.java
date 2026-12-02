@@ -420,7 +420,7 @@ public class DataWorkshopTests {
         return found;
     }
 
-    private static int countBus(ItemBusPartMachine bus, net.minecraft.world.item.Item item) {
+    static int countBus(ItemBusPartMachine bus, net.minecraft.world.item.Item item) {
         int found = 0;
         for (int i = 0; i < bus.getInventory().getSlots(); i++) {
             ItemStack stack = bus.getInventory().getStackInSlot(i);
@@ -434,9 +434,16 @@ public class DataWorkshopTests {
     ///////////////////////////////////////////////////////////////////////////////////////////////
 
     /** The parts the tests drive: controller, import/export bus, fluid hatch, energy hatch. */
-    private record TowerParts(WorkableElectricMultiblockMachine controller, ItemBusPartMachine importBus,
-                              ItemBusPartMachine exportBus, FluidHatchPartMachine fluidHatch,
-                              EnergyHatchPartMachine energyHatch) {}
+                                                                                               /**
+                                                                                                * The tower's driven
+                                                                                                * parts (package-visible
+                                                                                                * so the 0.6.6 poison
+                                                                                                * test can settle a real
+                                                                                                * batch).
+                                                                                                */
+    record TowerParts(WorkableElectricMultiblockMachine controller, ItemBusPartMachine importBus,
+                      ItemBusPartMachine exportBus, FluidHatchPartMachine fluidHatch,
+                      EnergyHatchPartMachine energyHatch) {}
 
     /**
      * Places the 5×9×5 tower into the hc_field template. Bottom corner at (4, 1, 4), controller
@@ -446,7 +453,7 @@ public class DataWorkshopTests {
      * titanium pipe core, titanium ring beams at y=2/y=6 plus the four free-standing corner
      * columns; y=7..8 the flared grate heat cap.
      */
-    private static TowerParts placeTower(GameTestHelper helper) {
+    static TowerParts placeTower(GameTestHelper helper) {
         int bx = 4, by = 1, bz = 4;
         // y=0..1: the 5×2×5 clean stainless pedestal ('C' cells; controller slot skipped).
         for (int y = 0; y <= 1; y++) {
@@ -559,8 +566,8 @@ public class DataWorkshopTests {
         }
     }
 
-    private static void primeTowerEnergy(TowerParts parts, GameTestHelper helper, long firstRefillTick,
-                                         long refillEvery, long lastRefillTick) {
+    static void primeTowerEnergy(TowerParts parts, GameTestHelper helper, long firstRefillTick,
+                                 long refillEvery, long lastRefillTick) {
         for (long t = firstRefillTick; t <= lastRefillTick; t += refillEvery) {
             helper.runAtTickTime(t, () -> parts.energyHatch().energyContainer
                     .addEnergy(parts.energyHatch().energyContainer.getEnergyCapacity()));

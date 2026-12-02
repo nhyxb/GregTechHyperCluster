@@ -45,6 +45,15 @@ public class LocalFallbackGatewayMachine extends MultiblockPartMachine {
     @DescSynced
     protected long fallbackRounds = 0;
 
+    /**
+     * 0.6.7 · hybrid-cloud degradations this gateway absorbed: batches the IV inference hatch asked
+     * for while the cloud refused (429 / balance / retired / banned), which the local silicon then
+     * had to run on its own. It is the visible half of 降级兜底.
+     */
+    @Persisted
+    @DescSynced
+    protected long hybridFallbacks = 0;
+
     public LocalFallbackGatewayMachine(IMachineBlockEntity holder) {
         super(holder);
     }
@@ -59,8 +68,20 @@ public class LocalFallbackGatewayMachine extends MultiblockPartMachine {
         this.fallbackRounds++;
     }
 
+    /**
+     * 0.6.7 · called by an IV inference hatch whose hybrid batch the cloud refused: the gateway
+     * takes over and the local silicon runs the batch unbilled (降级兜底).
+     */
+    public void recordHybridFallback() {
+        this.hybridFallbacks++;
+    }
+
     public long getFallbackRounds() {
         return fallbackRounds;
+    }
+
+    public long getHybridFallbacks() {
+        return hybridFallbacks;
     }
 
     @Override
@@ -77,6 +98,9 @@ public class LocalFallbackGatewayMachine extends MultiblockPartMachine {
                 MachineUi.statusText(getLevel().isClientSide, lines -> {
                     lines.add(Component.translatable(uiKey + (isFormed() ? "standby" : "idle")));
                     lines.add(Component.translatable(uiKey + "rounds", fallbackRounds));
+                    if (hybridFallbacks > 0) {
+                        lines.add(Component.translatable(uiKey + "hybrid", hybridFallbacks));
+                    }
                 }).setCenter(true)));
         return group;
     }

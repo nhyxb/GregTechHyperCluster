@@ -1,0 +1,17 @@
+{
+  "name": "0.6.6 · 显存预留与防双花",
+  "category": "hypercluster:06_topology",
+  "icon": "hypercluster:vram_storage_rack",
+  "sortnum": 3,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "0.6.6 之前，预训练集群与 MoE 路由柜只会「问一句」显存池够不够：两台机器共用一片显存时各自都看到满容量，同一批 TB 被卖了两次。$(br2)现在每个消费者都要在$(bold)相连的显存机柜$()里$(bold)真实预订$()自己需要的 TB：预订记在机柜的账本里（持久化，存档重载后仍在），其他机器只能看到扣掉预订后的余量。"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "预订、OOM 与释放",
+      "text": "$(li)预训练集群：训练开始即按所训模型体量预订（96 TB 起），训练完成的瞬间释放。$(li)MoE 路由柜：模型 LOADING 时就预订整份占用（权重 + 有效 LoRA + DeepThink），换卡或加减 LoRA 会重新结算。$(br2)余量不足 → 直接 $(bold)OOM$()，不会降级硬跑。$(li)$(bold)停机$()（软锤/暂停）立即释放。$(li)$(bold)拆毁$()、区块卸载、拔卡、逐出都会释放。$(li)拔掉 HBM 条会让账本按实装容量收缩，绝不会出现「承诺多于实装」。"
+    }
+  ]
+}

@@ -826,10 +826,10 @@ public class CloudServiceTests {
     ///////////////////////////////////////////////////////////////////////////////////////////////
 
     /** The parts a station test drives. */
-    private record StationParts(ApiSatelliteStationMachine station, BlockPos controllerPos,
-                                EnergyHatchPartMachine energyHatch,
-                                LocalFallbackGatewayMachine gateway, ItemBusPartMachine input,
-                                ItemBusPartMachine output) {}
+    record StationParts(ApiSatelliteStationMachine station, BlockPos controllerPos,
+                        EnergyHatchPartMachine energyHatch,
+                        LocalFallbackGatewayMachine gateway, ItemBusPartMachine input,
+                        ItemBusPartMachine output) {}
 
     private static ItemStack boundCard(UUID owner) {
         ItemStack card = new ItemStack(HyperClusterItems.API_CREDENTIAL_CARD.get());
@@ -844,8 +844,8 @@ public class CloudServiceTests {
      * above it the stepped concave 5×5 dish (rim, 3×3 ring, bowl bottom) and the two-block feed
      * horn column at ({@code bx+2}, {@code by+4..5}, {@code bz+2}).
      */
-    private static StationParts placeStation(GameTestHelper helper, int bx, int by, int bz,
-                                             boolean withGateway, int energyTier) {
+    static StationParts placeStation(GameTestHelper helper, int bx, int by, int bz,
+                                     boolean withGateway, int energyTier) {
         net.minecraft.world.level.block.Block frame = HyperClusterBlocks.SATELLITE_DISH_FRAME.get();
         net.minecraft.world.level.block.Block panel = HyperClusterBlocks.SATELLITE_DISH_PANEL.get();
         net.minecraft.world.level.block.Block horn = HyperClusterBlocks.SATELLITE_FEED_HORN.get();
@@ -904,8 +904,8 @@ public class CloudServiceTests {
                 (ItemBusPartMachine) metaMachine(helper, outputPos));
     }
 
-    private static void setCell(GameTestHelper helper, int x, int y, int z,
-                                net.minecraft.world.level.block.Block block) {
+    static void setCell(GameTestHelper helper, int x, int y, int z,
+                        net.minecraft.world.level.block.Block block) {
         helper.setBlock(new BlockPos(x, y, z), block.defaultBlockState());
     }
 
@@ -923,7 +923,7 @@ public class CloudServiceTests {
      * Mirrors the DatacenterTests synchronous structure-forming helper, with a diagnostic print
      * of the pattern error when the structure refuses to form.
      */
-    private static void ensure(GameTestHelper helper, StationParts parts) {
+    static void ensure(GameTestHelper helper, StationParts parts) {
         var controller = parts.station();
         java.util.concurrent.locks.Lock lock = controller.getPatternLock();
         lock.lock();
@@ -948,14 +948,14 @@ public class CloudServiceTests {
         }
     }
 
-    private static ApiSatelliteStationMachine station(GameTestHelper helper, BlockPos pos) {
+    static ApiSatelliteStationMachine station(GameTestHelper helper, BlockPos pos) {
         Object machine = metaMachine(helper, pos);
         helper.assertTrue(machine instanceof ApiSatelliteStationMachine,
                 "expected an api_satellite_station controller at " + pos);
         return (ApiSatelliteStationMachine) machine;
     }
 
-    private static Object metaMachine(GameTestHelper helper, BlockPos pos) {
+    static Object metaMachine(GameTestHelper helper, BlockPos pos) {
         BlockEntity be = helper.getBlockEntity(pos);
         helper.assertTrue(be instanceof IMachineBlockEntity,
                 "expected a machine block entity at " + pos);

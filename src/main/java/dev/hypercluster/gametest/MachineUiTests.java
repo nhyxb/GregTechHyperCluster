@@ -55,14 +55,27 @@ public class MachineUiTests {
     @GameTest(template = "hc_floor", batch = BATCH)
     public static void inferenceHatchChipBounds(GameTestHelper helper) {
         WidgetGroup page = openPage(helper, HyperClusterMachines.IV_INFERENCE_HATCH);
-        helper.assertTrue(page.widgets.size() == 3, "hatch needs a chip label, slot and diagnostic screen");
-        Widget label = page.widgets.get(0);
-        Widget chip = page.widgets.get(1);
-        helper.assertTrue(label instanceof ImageWidget && chip instanceof SlotWidget, "unexpected hatch controls");
-        helper.assertTrue(chip.getSelfPositionY() > label.getSelfPositionY(), "chip slot should be below its label");
-        checkCentered(helper, page, label);
-        checkCentered(helper, page, chip);
-        checkStatusScreen(helper, page.widgets.get(2));
+        // 0.6.7: two labelled slots — the inference chip / LoRA and the hybrid jailbreak card —
+        // above one diagnostic screen.
+        helper.assertTrue(page.widgets.size() == 5,
+                "hatch needs two labels, two slots and the diagnostic screen");
+        Widget chipLabel = page.widgets.get(0);
+        Widget jailbreakLabel = page.widgets.get(1);
+        Widget chip = page.widgets.get(2);
+        Widget jailbreak = page.widgets.get(3);
+        helper.assertTrue(chipLabel instanceof ImageWidget && jailbreakLabel instanceof ImageWidget &&
+                chip instanceof SlotWidget && jailbreak instanceof SlotWidget, "unexpected hatch controls");
+        helper.assertTrue(chip.getSelfPositionY() > chipLabel.getSelfPositionY(),
+                "chip slot should be below its label");
+        helper.assertTrue(jailbreak.getSelfPositionY() > jailbreakLabel.getSelfPositionY(),
+                "jailbreak slot should be below its label");
+        helper.assertTrue(jailbreak.getSelfPositionX() > chip.getSelfPositionX(),
+                "the jailbreak column sits right of the chip column");
+        helper.assertTrue(chip.getSelfPositionX() >= chipLabel.getSelfPositionX() &&
+                chip.getSelfPositionX() + chip.getSize().width <=
+                        chipLabel.getSelfPositionX() + chipLabel.getSize().width,
+                "the chip slot must stay inside its column");
+        checkStatusScreen(helper, page.widgets.get(4));
         checkBounds(helper, page);
         helper.succeed();
     }

@@ -90,13 +90,19 @@ public class MoeScreenRender extends DynamicRender<MoeRouterRackMachine, MoeScre
         poseStack.translate(0.0, ROOF_ABOVE_CONTROLLER + SCREEN_LIFT, 0.0);
 
         float half = SCREEN_BLOCKS / 2.0F;
+        // 0.6.5 fix: EAST and WEST land the quad's local +X on the viewer's LEFT (the rotation
+        // is 90°/270°, mirroring the panel), so their texture U axis must flip to keep the
+        // artwork readable. NORTH/SOUTH were already correct.
+        boolean mirrored = front == Direction.EAST || front == Direction.WEST;
+        float uLeft = mirrored ? 1.0F : 0.0F;
+        float uRight = mirrored ? 0.0F : 1.0F;
         Matrix4f matrix = poseStack.last().pose();
         VertexConsumer consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
         // Centred on the cabinet: local X spans [-half, +half], Y spans [0, SCREEN_BLOCKS].
-        vertex(consumer, matrix, -half, 0.0F, 0.0F, 1.0F);
-        vertex(consumer, matrix, half, 0.0F, 1.0F, 1.0F);
-        vertex(consumer, matrix, half, SCREEN_BLOCKS, 1.0F, 0.0F);
-        vertex(consumer, matrix, -half, SCREEN_BLOCKS, 0.0F, 0.0F);
+        vertex(consumer, matrix, -half, 0.0F, uLeft, 1.0F);
+        vertex(consumer, matrix, half, 0.0F, uRight, 1.0F);
+        vertex(consumer, matrix, half, SCREEN_BLOCKS, uRight, 0.0F);
+        vertex(consumer, matrix, -half, SCREEN_BLOCKS, uLeft, 0.0F);
         poseStack.popPose();
     }
 
@@ -110,7 +116,14 @@ public class MoeScreenRender extends DynamicRender<MoeRouterRackMachine, MoeScre
      */
     private static final float ROOF_ABOVE_CONTROLLER = 3.5F;
 
-    /** Y rotation that maps local +Z onto {@code front}. */
+    /**
+     * Y rotation that maps local +Z onto {@code front}.
+     *
+     * <p>
+     * 0.6.5 note: at 90°/270° (WEST/EAST) the rotation also mirrors the quad's local +X relative
+     * to the viewer — {@link #render} compensates by flipping the texture U axis for those two
+     * facings, so the artwork never shows up horizontally mirrored.
+     */
     private static float yRotation(Direction front) {
         return switch (front) {
             case SOUTH -> 0.0F;

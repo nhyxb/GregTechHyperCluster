@@ -10,11 +10,24 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.util.RandomSource;
 
-/** Shows the rising flow around the scrubbing tower’s titanium pipe. */
+import dev.hypercluster.common.machine.logic.ScrubbingRecipeLogic;
+
+/**
+ * Shows the rising flow around the scrubbing tower’s titanium pipe.
+ *
+ * <p>
+ * 0.6.6: the tower runs on {@link ScrubbingRecipeLogic}, which occasionally mixes poisoned samples
+ * into the high-purity dataset a batch exports (低概率混入中毒样本).
+ */
 public class DataScrubbingTowerMachine extends WorkableElectricMultiblockMachine {
 
     public DataScrubbingTowerMachine(IMachineBlockEntity holder, Object... args) {
         super(holder, args);
+    }
+
+    @Override
+    protected RecipeLogic createRecipeLogic(Object... args) {
+        return new ScrubbingRecipeLogic(this);
     }
 
     @Override

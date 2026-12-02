@@ -82,6 +82,16 @@
 
 - 自定义机器界面复用 `MachineUi`。多方块的 `DISPLAY` 只包含带裁剪的可滚动状态文本，物品槽、按钮和固定宽度标签放入独立操作区。`MachineUiTests` 在 `runGametest` 中直接构造四台机器的页面，检查控件包围盒、最小 3 px 间距和单格仓室的居中对齐。更新标签时也用 Xvfb 检查客户端字体的实际宽度。
 
+## 0.6.7 卫星站存取修复 + 混合云推理（2026-12-02，0.6.7）
+
+- **LDLib 按钮回调双侧触发（长期有效）**：`ButtonWidget` 的 `mouseClicked` 先在**客户端**直接调用 `onPressCallback`（此时 `ClickData.isRemote == true`），随后 `writeClientAction(1, …)` 把同一个动作发给服务端，服务端 `handleClientAction` 再调一次（`isRemote == false`）。`SwitchWidget`/`ToggleButtonWidget`（`onPressCallback(BiConsumer<ClickData,Boolean>)`）同理。因此**任何设置类/账本类按钮回调都必须 `if (!click.isRemote)`**——0.6.6 卫星站的存/取缺这一层，客户端把 `ClientLevel` 强转 `ServerLevel` 直接 `ClassCastException` 闪退。统一入口：`MachineUi.runOnServer(click, action)`。
+- **原地改 ItemStack NBT 不会通知槽位**：`TokenCreditCardItem.setValue(stack, …)` 只改 NBT，槽位既不触发 `onContentsChanged` 也不会标脏；写入后必须 `setStackInSlot(0, stack)` + `markDirty()`，否则存档/同步可能保留旧值（吞 Token）。
+- **`ClickData` 在依赖图里有两套构造器**：编译期可见 `public ClickData()`，运行期（LDLib 1.0.40.b 的 transformed jar）可能只有 `private ClickData(int,boolean,boolean,boolean)` → `new ClickData()` 会 `NoSuchMethodError`。GameTest 构造它一律走反射，先试 4 参私有构造，再退回无参 + 反射写 `isRemote`。
+- **卫星站结构底座的「护圈」必须放行光学管道**：`api_satellite_station` 的 y=0 是 3×3 机座 + 一圈 1 格护圈（原为纯 `#` 空气）。物理光缆要从护圈进入机座，因此护圈字符 `c` 的谓词是 `Predicates.air().or(blocks(GTBlocks.OPTICAL_PIPES[0]))`——否则管道挡住 `#` 空气，地面站永远无法成型。
+- **混合云推理约定**：一批 `HybridCloudInference.BATCH_TICKS = 40` 个工作 tick；价格 = 地面站 `CloudPricing.taskPrice(模型单价, 档位, 缓存, 批处理, 海拔) × AIModels.weatherAttenuation`；订单 `hold → settle`（覆盖耗尽）或 `hold → release + 按已跑 tick debit`（中断）。**批次持有期间的状态判定必须传 `holdingBatch = true`**，否则自持的那一个会话会被自己算成 429（Tier 1 账号恰好只有 1 个并发位）→ 刚买的批次下一 tick 就自锁。
+- **`IndustrialInference.plan` 的云端分支**：`cloudModel != null` 时即使没插芯片/LoRA 也给 25% 折扣 + 模型自带的副产加成（`cloudChance`：MAX_REAGENT_SAVING 200% / CHEM_NOISE_SUPPRESSION 150% / 其余 125%）；`modifyRecipe` 只**标记**配方，CWU/t tick 输入由宿主定义已安装的 recipe modifier 追加，GameTest 断言折扣时要 `getRecipeModifier().applyModifier(...)` 后比较（原版多方块本身会超频，直接和裸配方比会得出「更贵」的错觉）。
+- **runGametest 119/119**（0.6.6 的 114 + `HybridCloudTests` 5）。
+
 ## 环境注意事项
 
 - `run/server/eula.txt` 从未置 true（P00 当时 runServer 实际在 EULA 检查处退出）；`run/gametest/eula.txt` 已按 README 流程置 true。
@@ -197,3 +207,45 @@
 - **Pre-release 自动判定**：tag 为 `v0.*` 或含 `-`（`-alpha`/`-beta`/`-rc`）→ `--prerelease`；否则正式版。Release Notes：curated body（`.github/release-body.md` 由 workflow 生成）+ `--generate-notes`；`docs/reports/${mod_version}_acceptance_report.md` 存在时附绝对链接。
 - **⚠️ GitHub 默认 shell 无 pipefail**（`bash -e {0}` 报最后一个命令的退出码），所有 `gradle | tee` 步骤必须显式 `shell: bash` + `set -o pipefail`——release.yml 与 ci.yml 均已遵守，新增步骤照此办理。
 - 发版只上传主 JAR 与 `SHA256SUMS.txt`；Gradle `build` 默认不产 `-sources` jar，勿手动补充发布。
+
+## GTCEu 7.4.0 原版多方块部件钩子（0.6.4）
+
+- `RecipeLogic.afterWorking` 会在真实输出写入之前和取消时调用。外置结算应先看完成进度，再按禁止虚空溢出的规则模拟物理输出，并用 GT 输出处理器的同步变更通知确认常规产物实际入仓。宿主允许虚空溢出时，常规配方模拟会跳过可虚空的容量检查。
+- `WorkableMultiblockMachine.doModifyRecipe` 先跑部件，再跑机器定义的超频与并行修改。基于部件的最终 EU/t 折扣可用复制过的配方数据传递参数，在原生 modifier 后追加折扣。GT 的 `GTRecipe.copy()` 共享原 `data`，写标记前要另行复制 NBT。
+- 原生配方搜索按完整输入与输出匹配过滤。诊断输出堵塞时可复用 `GTRecipeType.searchRecipe` 的索引，以能满足的常规输入和条件筛出候选，再独立模拟输出。
+- 用 0.6.4 GameTest 的存档确认，IV 推理维护复合仓方块实体的 `maintenanceProblems` 位于 NBT 根层。做手动自动维护测试时，先让 GLM 离线并取出对齐芯片，再用 `/data modify block X Y Z maintenanceProblems set value 62b` 注入一项扳手故障。恢复 GLM 后读取同字段，应从 `62b` 恢复至 `63b`。
+
+## 0.6.5 模型身份、量化与真实部署（2026-11-29，feat/0.6.5-model-identity → PR #8）
+
+- **权重模块 NBT 契约**：`hc_model`（完整模型 ID 字符串，如 `hypercluster:qwen_9187_pro_max_ultra`）+ `hc_quant`（`fp16`/`int8`/`int4`）。**旧权重（无标签）默认解析为 Qwen 9187**——`OpenWeightModuleItem.modelId()` 是唯一解析入口，别在别处再读 tag。
+- **预训练集群体量差异化**：编程电路 **#1–#5** 选模型（`TrainingRating.trainingModelOfCircuit`）；训练时长 2400 t × VRAM/16、CWU 32 × VRAM/16、显存门槛 = 模型 VRAM × 6（`scaledJobVram`，96 TB 保底）。电路同时读**总线幽灵槽**（`getCircuitInventory()`）与**普通槽**（自动化插入实体电路走这里）——只扫一边会漏。
+- **克隆权重**：`MicroBurnerMachine`（`SimpleTieredMachine` 子类）+ `WeightCloneRecipeLogic`——模板模块 notConsumable，结算时 `OpenWeightModuleItem.cloneIdentity()` 把完整身份盖到输出上。GT 原生配方无法表达"输出继承输入 NBT"，必须在 RecipeLogic 层补。
+- **MoE 路由器真实部署**：删了「切换本地模型」按钮与 `selectedModelId`；`modelInSlot()` 严格按槽位 NBT 解析。**LOADING 冷启动**：`loadTotalTicks(model)` = VRAM×2 tick（最低 `MIN_LOAD_TICKS`=20），读条期间 `isInferenceOnline()=false` 不给推理；**断电/换卡在 `unload()` 统一清零 `loadProgressTicks`**（`@Persisted` 持久化）。tick 循环有独立电源门——掉电即逐出。
+- **量化阶梯（`QuantizePlan`）**：FP16→INT8（电路 #7）→INT4（电路 #8）单向不可逆。`vramForQuantized`：INT8=½、INT4=¼ 显存；**INT4 强制禁 DeepThink**（`vramFor(loras, QUANT_INT4.equals(quant) ? false : deepThink, quant)`——把 deepThink 参数先吃掉再算）。常量挂在 `OpenWeightModuleItem.QUANT_*`，`AIModelDefinition` 只是消费方。
+- **⚠️ GTCEu 陷阱**：多方块**控制器本身不实现 `IHasCircuitSlot`**——电路幽灵槽在 `ItemBusPartMachine` 上（`bus.getCircuitInventory()`），主控级 `instanceof IHasCircuitSlot` 永远 false。读电路配置要遍历 `getParts()` 找 `ItemBusPartMachine`（见 `MultiblockItemBuses.circuitConfig`）。
+- 推理维护复合仓可通过完整的同房架空地板请求 CWU/t。部件用 GT 配方能力实际扣算，地板和光缆共享机柜的同 tick 预算，每次请求选用一条路径。断供会回退基础配方，供算恢复后会在下一批重新评估；`IndustrialIntegrationTests.floorInferencePaysSharedRackAndFallsBack` 覆盖此流程。
+
+## 0.6.6 显存防双花、四领域遥测、LoRA 舱与红队扩展（2026-11-30，feat/0.6.6-vram-lora-redteam）
+
+- **⚠️ 0.6.5（PR #8）在分支时仍未合并**：0.6.6 分支自 `feat/0.6.5-model-identity` 切出、堆叠开发；#8 合并后 rebase 到新 main 即可（该分支领先 main 3 个提交、落后 0）。
+- **显存账本（防双花）**：`VramStorageRackMachine` 持久化两份并行列表 `reservationOwners: List<BlockPos>` / `reservationTerabytes: List<Integer>`（LDLib 对 `@Persisted` 的 `List<BlockPos>`、`List<Integer>` 都能序列化，GTCEu 自身就有 `@Persisted Set<BlockPos> proxies` 先例）。`reserve()` 按 `reservationHeadroom(owner)` 裁剪、绝不超卖；`settle()` 每 tick `trimReservations()`（实装容量缩水时从最后一位占用者回削），每 200 tick `sweepReservations()` 清掉已消失的消费者。`VramLedger.acquire/release/heldBy/headroomFor/poolFreeFor` 是唯一入口；消费者镜像「预留了哪些柜」以便结构损坏后仍能释放。**集群只在所有门槛（数据集/维护/余量/冷却/算力/电力）通过后才 `acquire`**，训练完成的同一 tick 释放；路由器的 LOADING 阶段就已占满整份占用。
+- **四领域**：`TelemetryDomain`（mining/chemical/metallurgy/assembly）统一「五件套」映射，`TelemetrySettlement.domainOf` 仍按 GT 常量判域（冶金 = EBF/真空冷冻/电弧炉 + 按 id 匹配 GCyM 的 `alloy_blast_smelter`；装配 = 组装机/电路组装机/装配线/激光蚀刻）。**GCyM 是可选依赖，只按类型 id 字符串匹配，绝不 import**。
+- **⚠️ `GTMaterials.Glass` 没有 dust 前缀**：给冶金配方加副产时用 `dustSmall, GTMaterials.Silicon`；`TagPrefix.block, GTMaterials.Glass` 是原版钢化玻璃配方的真实输入，可放心用。
+- **⚠️ 配方 `circuitMeta(1)` 不等于「无电路」**：`IntCircuitIngredient` 严格要求 programmed circuit 配置号一致，单方块机器测试必须显式 `getCircuitInventory().setStackInSlot(0, IntCircuitBehaviour.stack(n))`。
+- **⚠️ 机器状态与芯片同 tick 读是旧账**：`runAtTickTime` 回调里刚插模块/改槽位，紧接着读 `state`/`getTerabytesOnline()` 会得到上一 tick 的判定——断言要放到后续 tick。
+- **LoRA 卡 NBT（`LoraCardItem`）**：`hc_family`（`qwen`/`deepseek`/`glm`，**无标签旧卡按 Qwen**）、`hc_rank`（1/2/3）、`hc_domains`（字符串列表）、`hc_backdoor`（布尔）。`encode`/`decode` 是「持久化批次契约」的字符串形式（含物品 id，`|` 分隔 5 段），刻录舱与红队舱都用 `String` 字段保存以防存档中断；合并规则在 `LoraCardItem.merge`（同家族 + 同阶 + 不同域，未合并过）。**合并配对的真实消耗**：vanilla 取总线里前两张卡，`setupRecipe` 前快照、之后做多重集差集重算被消耗的那一对（多总线时 handler 顺序可能和 bus/slot 顺序不同）；快照必须是 `copy()`。
+- **刻录舱设置**：`engraveFamily` / `engraveRank` 是 `@Persisted @DescSynced` 的 int，UI 换成 `MachineUi.button` 两个 89 px 按钮（新增 `MachineUi.button` 通用工厂）。结算在 `LoraEngravingRecipeLogic`（继承 `QuantizeRecipeLogic`）：先取 `pendingBackdoor`/`pendingMerge` 快照，`super.onRecipeFinish()`（可能立刻开下一批并覆盖 pending）之后再 `chamber.stampLoraOutputs(...)`。
+- **自产机 LoRA 变体的阶数缩放**：`TelemetryRecipeLogic.handleRecipeIO(OUT)` 对 id 以 `_lora` 结尾的配方按 `LoraCardItem.relativeChancePercent` 缩放概率副本（基础配方从不改写；rank I = 100%，rank III = 200%，合并卡 = 88%）。
+- **投毒**：`ScrubbingRecipeLogic` 在 `handleRecipeIO(OUT)` 掷骰（`POISON_ONE_IN = 8`，`setPoisonOneIn` 供测试钉死 0/1），把配方副本里的数据集换成带 `hc_poison` 的栈再结算；**GT 输出结算先模拟全部产物再真实写入**，所以放不下时会回退干净版，绝不丢批次。**`isScrubRecipe` 按 id 判定**（`scrub_*_telemetry_log`），不要比较 `getType()` 实例。
+- **红队**：`RedTeamRecipeLogic` 在 `onRecipeFinish` 前快照（patch 契约、认证模板），结算后写入输出；`interruptRecipe`/`inValid`/`onStructureInvalid`/`onUnload`/`onMachineRemoved` 都会 `abandonRedTeamBatch()` 归还越狱回合的预扣。**越狱回合的 Token 在 `beforeWorking` 预扣**（`hold`），完成 `settle`，失败 `release`；触发 429 时 `CloudTokenLedger.banFor`（持久化，`bans` 段，游戏时间计）。**`CloudTokenLedger.beginSession` 现在会拒绝封号账户**。
+- **认证 A/B/C**：`OpenWeightModuleItem.hc_cert`（0–3，只升不降），`CloudPricing.certificationMultiplier` 1 / 1.2 / 1.5 / 2.0，同时作用于 `TrainingRating.offloadTokensPerTick(..., certification)` 与 `CloudPricing.apiTokensPerTick`；外包节点会为同房在线的认证模型留出 8 CWU/t 作为 API 出口。
+- **新物品/机器**：`DomainTelemetryMachine`（一个类承载四台单方块：电弧炉/组装机/电路组装机/激光蚀刻）+ 两个配方类型 `telemetry_metallurgy` / `telemetry_assembly`；新机器**必须**加进 `registerRenderStates()` 列表。`LoraCardItem`/`HighPurityDatasetItem` 用 `registerItem` 泛型工厂注册；`lora_cards` 物品标签在 `data/hypercluster/tags/items/lora_cards.json`（合并配方输入，排除合并卡）。
+
+## 0.6.6 两个踩了三轮才定的 GTCEu 陷阱（长期有效）
+
+- **⚠️ 配方 id 会被拼上配方类型目录**：`GTRecipeBuilder#build` 用 `id.withPrefix(recipeType.registryName.getPath() + "/")`，所以 `HyperCluster.id("merge_lora_cards")` 注册后的真实 id 是 `hypercluster:lora_engraving/merge_lora_cards`。任何「这是我的配方吗」判断都必须比较**最后一段名字**（`RecipeIds.name(recipe.id)`），不要用 `getPath().startsWith("engrave_")` / `equals("merge_lora_cards")`。0.6.5 的量化盖章 `QuantizeRecipeLogic.applies` 就因这个静默失效，0.6.6 一并修好。
+- **⚠️ 物品配方内容是 `Ingredient`，不是 `ItemStack`**：`ItemRecipeCapability extends RecipeCapability<Ingredient>`，配方经过 `FinishedRecipe` JSON 往返后，`outputs` 里全是 `SizedIngredient`（调试打印形如 `SizedIngredient@1f 6666/9999`；注意 **maxChance 是 9999 不是 10000**）。读内容必须走 `ItemRecipeCapability.CAP.of(content.content).test(stack)` 或 `ScrubbingRecipeLogic.outputStack(content)`；`content.content instanceof ItemStack` 在真实配方上永远 false（在内存里手工构建的配方才会是 ItemStack——`IndustrialInference` 写回的 `new Content(ItemStack, ...)` 仍可正常结算）。写回时用 `ItemStack` 承载 NBT 是安全的。
+- **⚠️ `chancedOutput(TagPrefix, Material, String fraction, int)` 遇空物品会静默丢弃**（`if (stack.isEmpty()) return this;`）。加副产前先确认该材质真的有这个前缀：`GTMaterials.Glass` 没有 dust，`GTMaterials.Silicon` 的 dust 有（`dustSmall` 不可靠）。
+- **测试世界是持久化的**：上一轮失败的用例会在地图里留下掉落物，让下一轮的既有用例（如 `DatacenterTests.hardwareHatchOwnsAndDropsInstalledItems`，断言某 AABB 内无物品实体）假失败。复查前一律按 CI 步骤 `rm -rf run/gametest` 重建平坦世界。
+- **⚠️ 写进配方的物品内容也必须是 `Ingredient`**：不只是读取（`copyInner` 在结算时 `(Ingredient) content` 强转，`ItemStack` 会抛 `ClassCastException: ItemStack cannot be cast to Ingredient` 把机器 tick 打崩）。手工构造内容一律 `new Content(SizedIngredient.create(stack), chance, maxChance, boost)`（GT 自己 `outputItems(ItemStack)` 就是这么做的）。这个坑只在「中毒批次真实结算」时才暴露，纯构造配方的用例永远看不到——所以 0.6.6 专门加了 `poisonedBatchSettlesWithoutCrashing`（钉死投毒率、真跑清洗塔）。
+- **⚠️ 测试钩子不要用静态可变状态**：vanilla GameTest 同批用例**并行**执行，任何 `static volatile` 的「钉死参数」都会渗进兄弟用例（0.6.6 的投毒率一度污染 `poisonTravelsFromDatasetToCard`）。可调参数挂到**机器实例**上（`ScrubbingRecipeLogic.setPoisonOneIn` 现在就是实例方法），测试只改自己那台机器。

@@ -25,6 +25,7 @@ import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
 import com.lowdragmc.lowdraglib.syncdata.field.ManagedFieldHolder;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
@@ -35,18 +36,22 @@ import net.minecraftforge.items.wrapper.RangedWrapper;
 
 import dev.hypercluster.common.data.HyperClusterSounds;
 import dev.hypercluster.common.item.HyperClusterItems;
+import dev.hypercluster.common.item.LoraCardItem;
+import dev.hypercluster.common.item.OpenWeightModuleItem;
 import dev.hypercluster.common.machine.MachineUi;
 import dev.hypercluster.common.machine.datacenter.DatacenterFloorNetwork;
 import dev.hypercluster.common.machine.datacenter.DatacenterHardwareHatchMachine;
 import dev.hypercluster.common.machine.datacenter.DatacenterOpticalNetwork;
 import dev.hypercluster.common.machine.datacenter.IvInferenceHatchMachine;
 import dev.hypercluster.common.machine.datacenter.ShutdownDiagnosis;
-import dev.hypercluster.common.machine.datacenter.VramRating;
+import dev.hypercluster.common.machine.datacenter.VramConsumer;
+import dev.hypercluster.common.machine.datacenter.VramLedger;
 import dev.hypercluster.common.machine.datacenter.VramStorageRackMachine;
 import dev.hypercluster.common.model.AIModelDefinition;
 import dev.hypercluster.common.model.AIModels;
 import dev.hypercluster.common.sound.MachineAlerts;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -82,10 +87,18 @@ import javax.annotation.Nullable;
  * <p>
  * <b>DeepThink.</b> Models carrying {@link AIModelDefinition.Trait#DEEP_THINK} get a charge
  * switch; while charged they reserve extra VRAM and force probability by-products to 100%.
+ *
+ * <p>
+ * <b>0.6.6 · the reservation is real.</b> The TB a deployment needs is <b>reserved</b> in the
+ * connected memory cabinets for as long as the model is resident (LOADING included), see
+ * {@link VramLedger}; another router or a pretraining cluster on the same pool only sees what is
+ * left and gets OOM instead of silently sharing the same terabytes. 停机 (soft mallet), losing
+ * power, pulling the weights and tearing the structure down all release the reservation at once —
+ * and a model that left memory pays the cold start again when it comes back.
  */
 public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
                                   implements IMachineLife, DatacenterHardwareHatchMachine.HardwareHost,
-                                  IOpticalComputationProvider {
+                                  IOpticalComputationProvider, VramConsumer {
 
     protected static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(
             MoeRouterRackMachine.class, WorkableElectricMultiblockMachine.MANAGED_FIELD_HOLDER);
@@ -95,6 +108,9 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
 
     /** Chebyshev reach (blocks) for the memory pool and compute providers. */
     public static final int POOL_RANGE = 16;
+
+    /** 0.6.5 · floor of the LOADING cold-start bar (ticks), even for the smallest model. */
+    public static final int MIN_LOAD_TICKS = 20;
 
     /** Deployment state of the router. */
     public enum State {
@@ -140,6 +156,9 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
     protected int lastVramTb = 0;
     @Persisted
     @DescSynced
+    protected int loadProgressTicks = 0;
+    @Persisted
+    @DescSynced
     protected int lastCwu = 0;
 
     /**
@@ -152,11 +171,15 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
     @DescSynced
     protected boolean screenLit;
 
+    /**
+     * 0.6.6 · mirror of the memory cabinets this router reserved from, so the reservation can be
+     * released even after the structure broke. Written only by {@link VramLedger}.
+     */
+    @Persisted
+    protected final List<BlockPos> reservedVramRacks = new ArrayList<>();
+
     /** 0.6.3: stamp of the last terminal_alert cue, throttled by {@link MachineAlerts}. */
     protected long lastAlertTick = MachineAlerts.NEVER;
-
-    @Persisted
-    private String selectedModelId = "";
 
     private final Map<IvInferenceHatchMachine, ShutdownDiagnosis> alerts = new HashMap<>();
     private ShutdownDiagnosis lastDiagnosis = ShutdownDiagnosis.NONE;
@@ -166,8 +189,9 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         this.modelSlot = DatacenterHardwareHatchMachine.componentSlots(1);
         this.modelSlot.setFilter(stack -> stack.is(HyperClusterItems.OPEN_WEIGHT_MODULE.get()));
         this.loraSlot = DatacenterHardwareHatchMachine.componentSlots(LORA_SLOTS);
-        this.loraSlot.setFilter(stack -> stack.is(HyperClusterItems.MINING_LORA_CARD.get()) ||
-                stack.is(HyperClusterItems.CHEMICAL_LORA_CARD.get()));
+        // 0.6.6: every LoRA card fits the slot — the four domain cards and merged cards. Whether
+        // it takes effect is decided per deployment by its family (see effectiveLoraCards).
+        this.loraSlot.setFilter(stack -> stack.getItem() instanceof LoraCardItem);
         this.legacyHardware = new CombinedInvWrapper(modelSlot, loraSlot);
         // 0.6.3: every hardware movement through the deployment or LoRA slots clicks.
         this.modelSlot.setOnContentsChanged(this::onHardwareChanged);
@@ -200,12 +224,24 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         return deepThink;
     }
 
+    /**
+     * 0.6.7 · server-only. The DeepThink switch is persisted and synced, and LDLib replays the
+     * toggle callback on both sides: a client-side write would be reverted by the next sync packet.
+     */
     public void setDeepThink(boolean value) {
+        if (isRemote()) {
+            return;
+        }
         this.deepThink = value;
     }
 
     public int getLastVramTb() {
         return lastVramTb;
+    }
+
+    /** 0.6.5 — ticks already burned on the current LOADING cold start (0 when resident). */
+    public int getLoadProgressTicks() {
+        return loadProgressTicks;
     }
 
     public int getLastCwu() {
@@ -231,7 +267,11 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         return showScreen;
     }
 
+    /** 0.6.7 · server-only for the same reason as {@link #setDeepThink(boolean)}. */
     public void setShowScreen(boolean value) {
+        if (isRemote()) {
+            return;
+        }
         this.showScreen = value;
         updateScreenState();
     }
@@ -264,8 +304,10 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
 
     public boolean isInferenceOnline() {
         var model = loadedModel();
+        // 0.6.6: "enough memory" now means "this router holds its reservation", not "the pool is
+        // big enough on paper" — a pool shared with another resident model is not free memory.
         return isFormed() && state == State.ONLINE && hasPower() && model != null && model == modelInSlot() &&
-                VramRating.fits(poolTerabytes(), requiredTerabytes());
+                reservedTerabytes() >= deploymentTerabytes();
     }
 
     public void updateDiagnostic(IvInferenceHatchMachine hatch, ShutdownDiagnosis reason) {
@@ -309,16 +351,63 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         return 0.0F;
     }
 
-    /** LoRA cards currently inserted. */
-    public int getLoraCount() {
+    /** Every LoRA card currently inserted, in slot order (effective for the model or not). */
+    public List<ItemStack> installedLoraCards() {
         var slots = hardwareInventory();
-        int count = 0;
+        List<ItemStack> cards = new ArrayList<>();
         for (int i = 1; i <= LORA_SLOTS; i++) {
-            if (!DatacenterHardwareHatchMachine.installedStack(slots, i).isEmpty()) {
-                count++;
+            ItemStack stack = DatacenterHardwareHatchMachine.installedStack(slots, i);
+            if (stack.getItem() instanceof LoraCardItem) {
+                cards.add(stack);
             }
         }
-        return count;
+        return cards;
+    }
+
+    /**
+     * 0.6.6 · the LoRA cards that take effect on the deployed model: the installed cards whose
+     * engraved family matches the model's (插到其他家族无效). An untagged pre-0.6.6 card counts
+     * as Qwen — the model it was made for — so old cards keep working where they always did.
+     */
+    public List<ItemStack> effectiveLoraCards() {
+        List<ItemStack> effective = new ArrayList<>();
+        AIModelDefinition model = modelInSlot();
+        if (model != null) {
+            for (ItemStack card : installedLoraCards()) {
+                if (LoraCardItem.matchesFamily(card, model.family())) {
+                    effective.add(card);
+                }
+            }
+        }
+        return effective;
+    }
+
+    /** 0.6.6 · installed cards that sit idle: their family differs from the deployed model's. */
+    public int getInertLoraCount() {
+        return installedLoraCards().size() - effectiveLoraCards().size();
+    }
+
+    /** LoRA cards that take effect on the deployed model (family-bound since 0.6.6). */
+    public int getLoraCount() {
+        return effectiveLoraCards().size();
+    }
+
+    /** 0.6.6 · EU/t the effective backdoored cards leak while the model is resident. */
+    public long backdoorEUt() {
+        long draw = 0L;
+        for (ItemStack card : effectiveLoraCards()) {
+            draw += LoraCardItem.backdoorEUt(card);
+        }
+        return draw;
+    }
+
+    /**
+     * 0.6.6 · the red-team certification (A/B/C, 0 = none) of the weights in the deployment slot.
+     * It decides the unit price the model earns from compute outsourcing and outward API serving.
+     */
+    public int deployedCertification() {
+        return OpenWeightModuleItem.cert(
+                DatacenterHardwareHatchMachine.installedStack(hardwareInventory(), 0));
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
@@ -343,19 +432,21 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         if (stack.isEmpty()) {
             return null;
         }
-        String domain = dev.hypercluster.common.item.OpenWeightModuleItem.domain(stack);
-        var selected = AIModels.catalog().get(selectedModelId);
-        if (selected != null && selected.camp() == AIModelDefinition.Camp.LOCAL && selected.servesDomain(domain)) {
-            return selected;
+        // 0.6.5 strict identity: the deployment slot's own weights decide the model — the tag on
+        // the module is the contract. Pre-0.6.5 weights (no tag) are Qwen 9187 Pro-Max-Ultra.
+        var model = AIModels.catalog().get(dev.hypercluster.common.item.OpenWeightModuleItem.modelId(stack));
+        if (model != null && model.isLocal() &&
+                model.servesDomain(dev.hypercluster.common.item.OpenWeightModuleItem.domain(stack))) {
+            return model;
         }
-        return AIModels.localModels().stream().filter(model -> model.servesDomain(domain)).findFirst().orElse(null);
+        return null;
     }
 
-    public void cycleModel() {
-        var models = AIModels.localModels();
-        int current = models.indexOf(modelInSlot());
-        selectedModelId = models.get((current + 1) % models.size()).id().toString();
-        unload("selection_changed");
+    /** The quantisation level of the deployed weights ({@code fp16}/{@code int8}/{@code int4}). */
+    public String deployedQuant() {
+        ItemStack stack = DatacenterHardwareHatchMachine.installedStack(hardwareInventory(), 0);
+        return stack.isEmpty() ? dev.hypercluster.common.item.OpenWeightModuleItem.QUANT_FP16 :
+                dev.hypercluster.common.item.OpenWeightModuleItem.quant(stack);
     }
 
     /** VRAM the current deployment would need, including LoRAs and DeepThink. */
@@ -364,7 +455,50 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         if (model == null) {
             return 0;
         }
-        return model.vramFor(getLoraCount(), deepThink && model.has(AIModelDefinition.Trait.DEEP_THINK));
+        return model.vramFor(effectiveLoraCards(), deepThink && model.has(AIModelDefinition.Trait.DEEP_THINK));
+    }
+
+    /**
+     * 0.6.6 · VRAM the deployment must <b>reserve</b>: the quantisation-aware footprint of the
+     * weights in the slot plus their LoRAs (each by rank and merge) and DeepThink. This is the
+     * number the ledger books.
+     */
+    public int deploymentTerabytes() {
+        AIModelDefinition model = modelInSlot();
+        if (model == null) {
+            return 0;
+        }
+        return model.vramForQuantized(effectiveLoraCards(),
+                deepThink && model.has(AIModelDefinition.Trait.DEEP_THINK), deployedQuant());
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.6 · VRAM reservation (防双花) //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /** TB this router currently has reserved across its connected memory cabinets. */
+    public int reservedTerabytes() {
+        return VramLedger.heldBy(this);
+    }
+
+    @Override
+    public int vramDemandTb() {
+        return reservedVramRacks.isEmpty() ? 0 : deploymentTerabytes();
+    }
+
+    @Override
+    public int vramReservedTb() {
+        return reservedTerabytes();
+    }
+
+    @Override
+    public List<BlockPos> reservedVramRacks() {
+        return reservedVramRacks;
+    }
+
+    /** Gives every reserved terabyte back to the cabinets (停机 / 拆毁 / 逐出). */
+    protected void releaseVram() {
+        VramLedger.release(this);
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
@@ -407,6 +541,7 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
     public void onUnload() {
         alerts.clear();
         DatacenterFloorNetwork.detached(this);
+        releaseVram(); // 0.6.6: an unloaded router must not keep its terabytes locked
         super.onUnload();
         if (this.tickSubs != null) {
             this.tickSubs.unsubscribe();
@@ -423,12 +558,31 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         }
     }
 
+    /**
+     * 0.6.5 · the deployment tick, strict slot identity + cold start.
+     *
+     * <ol>
+     * <li>pause / maintenance gates (unchanged);</li>
+     * <li>the deployment slot's own weights decide the model — the tag on the module is the
+     * contract; pre-0.6.5 weights (no tag) are Qwen 9187 Pro-Max-Ultra; a domain-mismatched or
+     * unknown id refuses with OOM instead of silently redeploying another model;</li>
+     * <li>a cold start (weights present but not resident) charges a LOADING progress bar sized
+     * by the model's VRAM volume — the model is not resident and provides no inference until the
+     * bar completes; losing power, pulling the card or changing the weights resets the progress;</li>
+     * <li>with the load complete the model is resident: ONLINE, billed CWU/t per tick.</li>
+     * </ol>
+     */
     protected void tick() {
         if (!isFormed() || getLevel() == null || getLevel().isClientSide()) {
             return;
         }
         updateScreenState();
         if (!recipeLogic.isWorkingEnabled()) {
+            // 0.6.6: 停机 takes the model out of memory and gives its terabytes back; switching
+            // the cabinet on again pays the full cold start before the model is resident.
+            if (!loadedModelId.isEmpty() || !reservedVramRacks.isEmpty()) {
+                evict();
+            }
             setState(State.PAUSED);
             return;
         }
@@ -441,10 +595,20 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
             unload("empty");
             return;
         }
+        // 0.6.5: a powered-down cabinet evicts the resident model and resets the cold-start
+        // progress — after a power loss the next deployment pays the full load bar again.
+        if (!hasPower()) {
+            unload("no_power");
+            this.lastVramTb = deploymentTerabytes();
+            setState(State.EVICTED);
+            return;
+        }
         // Pulled card, pulled module or a dark memory cabinet evicts the model immediately.
-        int required = model.vramFor(getLoraCount(), deepThink && model.has(AIModelDefinition.Trait.DEEP_THINK));
-        int pool = poolTerabytes();
-        if (!VramRating.fits(pool, required)) {
+        int required = deploymentTerabytes();
+        // 0.6.6: reserve the footprint for real (防双花). The reservation is re-booked whenever
+        // the demand changes (a LoRA card pushed in or pulled out, DeepThink toggled) and
+        // re-taken after it was lost; a pool whose remainder is too small answers with OOM.
+        if (reservedTerabytes() != required && !VramLedger.acquire(this, required)) {
             if (!loadedModelId.isEmpty()) {
                 unload("oom");
             } else {
@@ -462,25 +626,67 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
             } else {
                 setState(State.LOADING);
             }
+            this.lastVramTb = required;
             return;
+        }
+        // 0.6.5 cold start: VRAM and compute both fit but the weights are not resident yet.
+        // The load runs on a progress bar sized by the model's VRAM volume; until it completes
+        // the model is not resident and no inference is served (isInferenceOnline == false).
+        if (loadedModelId.isEmpty()) {
+            if (loadProgressTicks < loadTotalTicks(model)) {
+                this.loadProgressTicks++;
+                setState(State.LOADING);
+                return;
+            }
+            // The cold start finished this tick: the weights are resident from now on.
         }
         // Everything checks out: the model is resident.
         this.loadedModelId = model.id().toString();
         this.lastVramTb = required;
         this.lastCwu = cwu;
         setState(State.ONLINE);
+        // 0.6.6: a backdoored LoRA leaks power while the model is resident (额外耗电). The leak
+        // only drains what the cabinet has — the backdoor never breaks or blows up anything.
+        long leak = backdoorEUt();
+        if (leak > 0) {
+            IEnergyContainer energy = getEnergyContainer();
+            if (energy != null) {
+                energy.removeEnergy(Math.min(leak, energy.getEnergyStored()));
+            }
+        }
+    }
+
+    /**
+     * 0.6.5 · ticks the LOADING cold start takes for {@code model}: sized by the model's VRAM
+     * volume (one tick per 0.5 TB, 20 s for the 16 TB Qwen, 128 s for the 64 TB Pro), floor of
+     * 20 ticks so even a tiny model shows the bar.
+     */
+    public static int loadTotalTicks(AIModelDefinition model) {
+        if (model == null) {
+            return MIN_LOAD_TICKS;
+        }
+        return Math.max(MIN_LOAD_TICKS, model.vramTerabytes() * 2);
     }
 
     /** Takes the model out of memory (kept on disk: the weights item stays in its slot). */
     public void unload(String reason) {
-        this.loadedModelId = "";
-        this.lastCwu = 0;
+        // 0.6.6: every eviction — OOM, no power, no compute, card pulled, structure torn down —
+        // hands the reserved terabytes straight back to the cabinets.
+        evict();
         setState(switch (reason) {
             case "oom" -> State.OOM;
-            case "no_compute" -> State.EVICTED;
+            case "no_compute", "no_power" -> State.EVICTED;
             case "unformed", "empty" -> State.EMPTY;
             default -> State.EVICTED;
         });
+    }
+
+    /** Clears the residency (model id, load progress, CWU) and releases the VRAM reservation. */
+    protected void evict() {
+        this.loadedModelId = "";
+        this.lastCwu = 0;
+        this.loadProgressTicks = 0;
+        releaseVram();
     }
 
     protected void setState(State next) {
@@ -528,6 +734,7 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
 
     @Override
     public void onMachineRemoved() {
+        releaseVram(); // 0.6.6: 拆毁 releases immediately
         clearInventory(modelSlot);
         clearInventory(loraSlot);
     }
@@ -570,14 +777,13 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
                 GuiTextures.BUTTON_POWER, this::isShowScreen, this::setShowScreen);
         screenToggle.setHoverTooltips(Component.translatable(uiKey + "screen.tooltip"));
         controls.addWidget(screenToggle);
-        var label = new TextTexture(uiKey + "select_model").setWidth(109)
+        // 0.6.5: the old "cycle local model" button is gone. The deployed model is whatever
+        // open-weight module sits in the deployment slot — the UI only shows its identity and
+        // the cold-start/load progress.
+        var label = new TextTexture(uiKey + "model_line").setWidth(109)
                 .setType(TextTexture.TextType.ROLL_ALWAYS).setDropShadow(false).setColor(0xff1d252b);
         controls.addWidget(new ButtonWidget(60, 0, 115, 18, new GuiTextureGroup(GuiTextures.BUTTON, label),
-                click -> {
-                    if (!click.isRemote) {
-                        cycleModel();
-                    }
-                }));
+                click -> {}));
         return MachineUi.multiblockPage(this, controls);
     }
 
@@ -599,14 +805,34 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
                                 Component.translatable(model.displayKey()).withStyle(ChatFormatting.AQUA))
                                 .withStyle(ChatFormatting.GRAY));
                     }
+                    // 0.6.6: what this router really holds vs. what the room still has free.
                     lines.add(Component.translatable(uiKey + "vram",
-                            Component.literal(String.valueOf(requiredTerabytes())).withStyle(ChatFormatting.AQUA),
-                            Component.literal(String.valueOf(poolTerabytes())).withStyle(ChatFormatting.AQUA))
+                            Component.literal(String.valueOf(reservedTerabytes())).withStyle(ChatFormatting.GREEN),
+                            Component.literal(String.valueOf(VramLedger.poolFreeFor(this)))
+                                    .withStyle(ChatFormatting.AQUA))
                             .withStyle(ChatFormatting.GRAY));
                     lines.add(Component.translatable(uiKey + "compute",
                             Component.literal(String.valueOf(lastCwu)).withStyle(ChatFormatting.AQUA),
                             Component.literal(String.valueOf(poolCwu())).withStyle(ChatFormatting.AQUA))
                             .withStyle(ChatFormatting.GRAY));
+                    // 0.6.6: which cards actually ride on this model, and what the red team made of it.
+                    if (!installedLoraCards().isEmpty()) {
+                        lines.add(Component.translatable(uiKey + "lora",
+                                Component.literal(String.valueOf(getLoraCount())).withStyle(ChatFormatting.AQUA),
+                                Component.literal(String.valueOf(getInertLoraCount())).withStyle(ChatFormatting.GRAY))
+                                .withStyle(ChatFormatting.GRAY));
+                    }
+                    if (model != null) {
+                        int cert = deployedCertification();
+                        lines.add(Component.translatable(uiKey + "cert",
+                                Component.translatable(OpenWeightModuleItem.certKey(cert))
+                                        .withStyle(OpenWeightModuleItem.certColor(cert)))
+                                .withStyle(ChatFormatting.GRAY));
+                    }
+                    if (backdoorEUt() > 0) {
+                        lines.add(Component.translatable(uiKey + "backdoor", backdoorEUt())
+                                .withStyle(ChatFormatting.RED));
+                    }
                     if (deepThink) {
                         lines.add(Component.translatable(uiKey + "deepthink.on")
                                 .withStyle(ChatFormatting.GOLD));

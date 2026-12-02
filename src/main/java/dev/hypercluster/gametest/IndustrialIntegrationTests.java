@@ -221,7 +221,7 @@ public class IndustrialIntegrationTests {
         });
     }
 
-    @GameTest(template = "hc_network_field", batch = BATCH, timeoutTicks = 180)
+    @GameTest(template = "hc_network_field", batch = BATCH, timeoutTicks = 300)
     public static void poweredGlmDiagnosesNativeLcr(GameTestHelper helper) {
         TopologyTests.fillFloor(helper, 1, 0, 1, 15, 13);
         var router = TopologyTests.placeMoeRouter(helper, 1, 1, 1);
@@ -244,15 +244,18 @@ public class IndustrialIntegrationTests {
             compute.controller().getBladeInventory().setStackInSlot(0,
                     new ItemStack(HyperClusterItems.LUV_LIQUID_BLADE.get()));
             compute.fluidHatch().tank.setFluidInTank(0, GTMaterials.DistilledWater.getFluid(1000));
+            // 0.6.5: the deployed model is whatever module sits in the slot — no cycle button.
+            // Circuit #4 = GLM-2333 Flash; the module NBT must carry that identity (see
+            // TrainingRating.trainingModelOfCircuit).
             var module = OpenWeightModuleItem.create(new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()),
-                    "chemical", "fp16", 1, 1);
+                    "chemical", "fp16", 1, 1,
+                    dev.hypercluster.common.model.AIModels.GLM_2333_FLASH.id().toString());
             router.controller().getModelSlot().setStackInSlot(0, module);
-            for (int i = 0; i < 3; i++) {
-                router.controller().cycleModel();
-            }
             lcr.inference().setMaintenanceProblems((byte) 0);
         });
-        helper.runAtTickTime(35, () -> {
+        // 0.6.5: the deployment now pays a LOADING cold start (GLM Flash = 24 TB = 48 ticks)
+        // before the router serves inference, so give the load time to finish before asserting.
+        helper.runAtTickTime(120, () -> {
             helper.assertTrue(router.controller().isInferenceOnline() &&
                     router.controller().loadedModel() == AIModels.GLM_2333_FLASH, "powered GLM Flash should deploy");
             helper.assertTrue(lcr.inference().getNumMaintenanceProblems() == 0, "GLM must repair the host");
@@ -263,7 +266,7 @@ public class IndustrialIntegrationTests {
                     "GLM with a shared compute room must unlock the discount without a chip or optical cable");
             lcr.energy().energyContainer.removeEnergy(lcr.energy().energyContainer.getEnergyStored());
         });
-        helper.runAtTickTime(45, () -> {
+        helper.runAtTickTime(130, () -> {
             helper.assertTrue(lcr.inference().diagnosis() == ShutdownDiagnosis.INSUFFICIENT_ENERGY,
                     "unpowered LCR should report insufficient energy");
             power(lcr.energy());
@@ -272,13 +275,13 @@ public class IndustrialIntegrationTests {
             lcr.fluidIn().tank.setFluidInTank(0, GTMaterials.Oxygen.getFluid(2000));
             lcr.fluidOut().tank.setFluidInTank(0, GTMaterials.Water.getFluid(lcr.fluidOut().tank.getTankCapacity(0)));
         });
-        helper.runAtTickTime(50, () -> {
+        helper.runAtTickTime(140, () -> {
             helper.assertTrue(lcr.inference().diagnosis() == ShutdownDiagnosis.OUTPUT_FULL,
                     "powered LCR with present inputs and saturated outputs should report output full, got " +
                             lcr.inference().diagnosis());
             lcr.host().getRecipeLogic().setWorkingEnabled(false);
         });
-        helper.runAtTickTime(55, () -> {
+        helper.runAtTickTime(150, () -> {
             helper.assertTrue(lcr.inference().diagnosis() == ShutdownDiagnosis.SUSPENDED,
                     "manually paused LCR should report suspension before the saturated output");
             helper.succeed();
@@ -353,7 +356,7 @@ public class IndustrialIntegrationTests {
         });
     }
 
-    private static GTRecipe sampleRecipe() {
+    static GTRecipe sampleRecipe() {
         return GTRecipeTypes.LARGE_CHEMICAL_RECIPES.recipeBuilder(HyperCluster.id("test_industrial_batch"))
                 .inputItems(new ItemStack(Items.IRON_INGOT))
                 .outputItems(new ItemStack(Items.GOLD_INGOT, 2))
@@ -361,7 +364,7 @@ public class IndustrialIntegrationTests {
                 .EUt(120).duration(128).buildRawRecipe();
     }
 
-    private static void power(EnergyHatchPartMachine hatch) {
+    static void power(EnergyHatchPartMachine hatch) {
         hatch.energyContainer.addEnergy(hatch.energyContainer.getEnergyCapacity());
     }
 
@@ -371,18 +374,18 @@ public class IndustrialIntegrationTests {
         }
     }
 
-    private static void form(GameTestHelper helper, WorkableElectricMultiblockMachine machine) {
+    static void form(GameTestHelper helper, WorkableElectricMultiblockMachine machine) {
         TopologyTests.ensureFormed(machine);
         helper.assertTrue(machine.isFormed(), "expected " + machine.getDefinition().getName() + " to form: " +
                 TopologyTests.multiblockError(machine));
     }
 
-    private record Lcr(WorkableElectricMultiblockMachine host, ItemBusPartMachine input, TelemetryHatchMachine firstBus,
-                       TelemetryHatchMachine secondBus, EnergyHatchPartMachine energy,
-                       IvInferenceHatchMachine inference,
-                       FluidHatchPartMachine fluidIn, FluidHatchPartMachine fluidOut) {}
+    record Lcr(WorkableElectricMultiblockMachine host, ItemBusPartMachine input, TelemetryHatchMachine firstBus,
+               TelemetryHatchMachine secondBus, EnergyHatchPartMachine energy,
+               IvInferenceHatchMachine inference,
+               FluidHatchPartMachine fluidIn, FluidHatchPartMachine fluidOut) {}
 
-    private static Lcr placeLcr(GameTestHelper helper, int x, int y, int z) {
+    static Lcr placeLcr(GameTestHelper helper, int x, int y, int z) {
         var origin = new BlockPos(x, y, z);
         for (int dx = 0; dx < 3; dx++) {
             for (int dy = 0; dy < 3; dy++) {
@@ -411,7 +414,7 @@ public class IndustrialIntegrationTests {
         return new Lcr(host, input, first, second, energy, inference, fluidIn, fluidOut);
     }
 
-    private static <T> T place(GameTestHelper helper, BlockPos pos, MachineDefinition definition, Class<T> type) {
+    static <T> T place(GameTestHelper helper, BlockPos pos, MachineDefinition definition, Class<T> type) {
         helper.setBlock(pos, definition.getBlock().defaultBlockState());
         return type.cast(((IMachineBlockEntity) helper.getBlockEntity(pos)).getMetaMachine());
     }

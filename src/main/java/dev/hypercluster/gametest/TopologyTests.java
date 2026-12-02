@@ -915,4 +915,13 @@ public class TopologyTests {
             helper.runAtTickTime(t, () -> hatch.energyContainer.addEnergy(hatch.energyContainer.getEnergyCapacity()));
         }
     }
+
+    /** Package-visible hooks for sibling 0.6.x test classes. */
+    static Object metaMachineForTest(GameTestHelper helper, BlockPos pos) {
+        return metaMachine(helper, pos);
+    }
+
+    static void primeEnergyForTest(EnergyHatchPartMachine hatch, GameTestHelper helper, long first, long last) {
+        primeEnergy(hatch, helper, first, last);
+    }
 }

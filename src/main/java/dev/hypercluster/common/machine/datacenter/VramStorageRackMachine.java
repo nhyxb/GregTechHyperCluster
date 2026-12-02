@@ -17,6 +17,7 @@ import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
 import com.lowdragmc.lowdraglib.syncdata.field.ManagedFieldHolder;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
@@ -25,6 +26,7 @@ import net.minecraftforge.items.IItemHandlerModifiable;
 import dev.hypercluster.common.item.HyperClusterItems;
 import dev.hypercluster.common.machine.MachineUi;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -47,6 +49,13 @@ import java.util.List;
  * 0.6.1 replacement for the old on-blade memory rule. Compute blades no longer carry any
  * memory at all: this rack is the only place cluster VRAM exists, so pulling a module (or losing
  * power here) takes the memory offline immediately and every dependent model unloads.
+ *
+ * <p>
+ * <b>0.6.6 · the cabinet is the ledger.</b> The pool is no longer a read-only sum: a consumer
+ * (pretraining cluster, MoE router) <b>reserves</b> its TB here through {@link VramLedger}, the
+ * reservation is booked against the online capacity and persisted, and {@link #getTerabytesFree()}
+ * is what everybody else may still take. A reservation never exceeds the installed modules, so a
+ * shared pool cannot be oversold (防双花); the UI shows used / free.
  */
 public class VramStorageRackMachine extends WorkableElectricMultiblockMachine
                                     implements IMachineLife, DatacenterHardwareHatchMachine.HardwareHost {
@@ -83,6 +92,19 @@ public class VramStorageRackMachine extends WorkableElectricMultiblockMachine
     @DescSynced
     protected State state = State.EMPTY;
 
+    /**
+     * 0.6.6 · reservation ledger: the consumers (controller positions) holding TB in this cabinet,
+     * parallel to {@link #reservationTerabytes}. Persisted, so used / free survives a save/reload
+     * and a reloaded consumer finds its own share still booked.
+     */
+    @Persisted
+    protected final List<BlockPos> reservationOwners = new ArrayList<>();
+    @Persisted
+    protected final List<Integer> reservationTerabytes = new ArrayList<>();
+
+    /** Countdown to the next sweep for reservations whose consumer has vanished. */
+    private int sweepCountdown = VramLedger.SWEEP_INTERVAL_TICKS;
+
     public VramStorageRackMachine(IMachineBlockEntity holder, Object... args) {
         super(holder, args);
         this.moduleSlot = DatacenterHardwareHatchMachine.componentSlots(VramRating.HBM_SLOTS);
@@ -117,6 +139,116 @@ public class VramStorageRackMachine extends WorkableElectricMultiblockMachine
     /** TB this rack actually contributes to the cluster pool right now (0 unless ONLINE). */
     public int getTerabytesOnline() {
         return isFormed() && state == State.ONLINE ? getTerabytesInstalled() : 0;
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.6 · Reservation ledger (防双花) //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /** TB booked by consumers in this cabinet, whether or not it is online right now. */
+    public int getTerabytesReserved() {
+        int total = 0;
+        for (int terabytes : reservationTerabytes) {
+            total += terabytes;
+        }
+        return total;
+    }
+
+    /** TB nobody has booked and may still be reserved (0 while the cabinet is offline). */
+    public int getTerabytesFree() {
+        return Math.max(0, getTerabytesOnline() - getTerabytesReserved());
+    }
+
+    /** How many consumers hold a reservation here. */
+    public int getReservationCount() {
+        return reservationOwners.size();
+    }
+
+    /** TB {@code owner} holds here — counted only while this cabinet is actually online. */
+    public int reservedBy(BlockPos owner) {
+        int index = reservationOwners.indexOf(owner);
+        if (index < 0 || getTerabytesOnline() <= 0) {
+            return 0;
+        }
+        return reservationTerabytes.get(index);
+    }
+
+    /**
+     * TB {@code owner} may still take: the free capacity plus whatever it already holds (an owner
+     * re-reserving a smaller share must not be blocked by its own previous reservation).
+     */
+    public int reservationHeadroom(BlockPos owner) {
+        return getTerabytesFree() + reservedBy(owner);
+    }
+
+    /**
+     * Books exactly {@code terabytes} for {@code owner} (0 releases it). The entry replaces the
+     * owner's previous share and is clamped so the ledger can never exceed the installed modules.
+     * Callers go through {@link VramLedger#acquire}, which pre-checks the headroom.
+     */
+    public void reserve(BlockPos owner, int terabytes) {
+        int booked = Math.max(0, Math.min(terabytes, reservationHeadroom(owner)));
+        int index = reservationOwners.indexOf(owner);
+        if (booked == 0) {
+            if (index >= 0) {
+                reservationOwners.remove(index);
+                reservationTerabytes.remove(index);
+            }
+            return;
+        }
+        if (index < 0) {
+            reservationOwners.add(owner.immutable());
+            reservationTerabytes.add(booked);
+        } else {
+            reservationTerabytes.set(index, booked);
+        }
+        self().markDirty();
+    }
+
+    /** Drops {@code owner}'s reservation. Unknown owners are ignored. */
+    public void release(BlockPos owner) {
+        int index = reservationOwners.indexOf(owner);
+        if (index >= 0) {
+            reservationOwners.remove(index);
+            reservationTerabytes.remove(index);
+            self().markDirty();
+        }
+    }
+
+    /**
+     * Keeps the ledger honest when modules leave the cabinet: reservations are shrunk from the
+     * most recent owner backwards until the booked total fits the installed memory again. The
+     * trimmed consumers notice on their next tick (they hold less than they need) and OOM.
+     */
+    protected void trimReservations() {
+        int over = getTerabytesReserved() - getTerabytesInstalled();
+        for (int index = reservationTerabytes.size() - 1; over > 0 && index >= 0; index--) {
+            int kept = reservationTerabytes.get(index) - over;
+            if (kept <= 0) {
+                over -= reservationTerabytes.get(index);
+                reservationOwners.remove(index);
+                reservationTerabytes.remove(index);
+            } else {
+                reservationTerabytes.set(index, kept);
+                over = 0;
+            }
+            self().markDirty();
+        }
+    }
+
+    /**
+     * Drops reservations whose consumer no longer exists as a formed machine (a controller that
+     * vanished without releasing, e.g. through world edits). Consumers normally release themselves
+     * on stop, teardown and unload, so this is only the safety net against a leaked hold.
+     */
+    protected void sweepReservations() {
+        for (int index = reservationOwners.size() - 1; index >= 0; index--) {
+            if (!VramLedger.isLiveConsumer(getLevel(), reservationOwners.get(index))) {
+                reservationOwners.remove(index);
+                reservationTerabytes.remove(index);
+                self().markDirty();
+            }
+        }
     }
 
     public int getSlotCount() {
@@ -215,10 +347,19 @@ public class VramStorageRackMachine extends WorkableElectricMultiblockMachine
         }
         energy.removeEnergy(REFRESH_EU_T);
         setState(State.ONLINE);
+        // 0.6.6: the ledger may never promise more memory than the installed modules hold, and a
+        // vanished consumer must not keep its terabytes locked.
+        trimReservations();
+        if (--this.sweepCountdown <= 0) {
+            this.sweepCountdown = VramLedger.SWEEP_INTERVAL_TICKS;
+            sweepReservations();
+        }
     }
 
     @Override
     public void onMachineRemoved() {
+        reservationOwners.clear();
+        reservationTerabytes.clear();
         clearInventory(moduleSlot);
     }
 
@@ -264,6 +405,11 @@ public class VramStorageRackMachine extends WorkableElectricMultiblockMachine
                     lines.add(Component.translatable(uiKey + "pool",
                             Component.literal(String.valueOf(getTerabytesOnline())).withStyle(ChatFormatting.AQUA),
                             Component.literal(String.valueOf(VramRating.LUV_RACK_TB)).withStyle(ChatFormatting.GRAY))
+                            .withStyle(ChatFormatting.GRAY));
+                    // 0.6.6: used / free, i.e. what consumers really booked vs. what is left.
+                    lines.add(Component.translatable(uiKey + "usage",
+                            Component.literal(String.valueOf(getTerabytesReserved())).withStyle(ChatFormatting.YELLOW),
+                            Component.literal(String.valueOf(getTerabytesFree())).withStyle(ChatFormatting.GREEN))
                             .withStyle(ChatFormatting.GRAY));
                     lines.add(Component.translatable(uiKey + "draw",
                             Component.literal(REFRESH_EU_T + " EU/t").withStyle(ChatFormatting.YELLOW))

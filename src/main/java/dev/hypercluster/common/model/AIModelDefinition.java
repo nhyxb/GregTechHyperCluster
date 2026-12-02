@@ -1,12 +1,18 @@
 package dev.hypercluster.common.model;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+
+import dev.hypercluster.common.item.LoraCardItem;
+import dev.hypercluster.common.item.OpenWeightModuleItem;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import javax.annotation.Nullable;
 
 /**
  * 0.6.1 · the data-driven AI model registry.
@@ -37,6 +43,52 @@ public final class AIModelDefinition {
         LOCAL,
         /** Closed-source: dialled over the API station, zero local VRAM, billed in Tokens. */
         API
+    }
+
+    /**
+     * 0.6.6 · the open-weight family a model descends from. A LoRA card is engraved for exactly
+     * one family and only takes effect in a router deploying that family (插到其他家族无效).
+     */
+    public enum Family {
+
+        QWEN("qwen"),
+        DEEPSEEK("deepseek"),
+        GLM("glm");
+
+        private final String id;
+
+        Family(String id) {
+            this.id = id;
+        }
+
+        /** The id stored in a LoRA card's {@code hc_family} tag. */
+        public String id() {
+            return id;
+        }
+
+        /** Translation key of the family's display name. */
+        public String displayKey() {
+            return "hypercluster.model.family." + id;
+        }
+
+        /** The family with the given tag id, or {@link #QWEN} for an unknown / legacy id. */
+        public static Family byId(@Nullable String id) {
+            Family exact = exact(id);
+            return exact == null ? QWEN : exact;
+        }
+
+        /** The family with the given tag id, or {@code null} when the id is unknown. */
+        @Nullable
+        public static Family exact(@Nullable String id) {
+            if (id != null) {
+                for (Family family : values()) {
+                    if (family.id.equals(id)) {
+                        return family;
+                    }
+                }
+            }
+            return null;
+        }
     }
 
     /** Feature flags a model may carry. Each one is honoured by a named machine hook. */
@@ -70,6 +122,7 @@ public final class AIModelDefinition {
     private final ResourceLocation id;
     private final String displayKey;
     private final Camp camp;
+    private final Family family;
     private final int vramTerabytes;
     private final int cwuPerTick;
     private final long tokenCostPerRound;
@@ -86,6 +139,7 @@ public final class AIModelDefinition {
         this.id = builder.id;
         this.displayKey = builder.displayKey;
         this.camp = builder.camp;
+        this.family = builder.family;
         this.vramTerabytes = builder.vramTerabytes;
         this.cwuPerTick = builder.cwuPerTick;
         this.tokenCostPerRound = builder.tokenCostPerRound;
@@ -121,6 +175,11 @@ public final class AIModelDefinition {
 
     public boolean isApi() {
         return camp == Camp.API;
+    }
+
+    /** 0.6.6 — the open-weight family (the LoRA cards this model can take). */
+    public Family family() {
+        return family;
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
@@ -186,6 +245,54 @@ public final class AIModelDefinition {
     }
 
     /**
+     * 0.6.6 · VRAM for a loaded instance carrying the given LoRA <b>cards</b>. Only cards that
+     * fit the slots count, and each card is priced by its own rank and domain spread
+     * ({@link LoraCardItem#vramTerabytes}); a stack that is not a card counts as one plain card.
+     */
+    public int vramFor(java.util.List<ItemStack> loras, boolean deepThink) {
+        int total = vramTerabytes();
+        int cards = Math.min(loras.size(), loraSlots());
+        for (int index = 0; index < cards; index++) {
+            total += LoraCardItem.vramTerabytes(loras.get(index), loraVramTerabytes());
+        }
+        if (deepThink) {
+            total += deepThinkVramTerabytes();
+        }
+        return total;
+    }
+
+    /**
+     * 0.6.5 — quantisation-aware VRAM: the deployment cost of a module whose weights were
+     * exported at {@code quant} ({@code fp16}/{@code int8}/{@code int4}). Each step down halves
+     * the footprint (FP16 → INT8 halves it, INT8 → INT4 halves it again); LoRA and DeepThink
+     * reserves quantise with the base weights. {@code deepThink} is ignored at INT4 — the
+     * quantiser prunes the reflection head, so INT4 never reserves DeepThink VRAM.
+     */
+    public int vramForQuantized(int loras, boolean deepThink, String quant) {
+        return quantize(vramFor(loras, suppressDeepThink(deepThink, quant)), quant);
+    }
+
+    /** 0.6.6 · {@link #vramForQuantized(int, boolean, String)} for a list of concrete LoRA cards. */
+    public int vramForQuantized(java.util.List<ItemStack> loras, boolean deepThink, String quant) {
+        return quantize(vramFor(loras, suppressDeepThink(deepThink, quant)), quant);
+    }
+
+    /** INT4 prunes the reflection head, so it never reserves DeepThink VRAM (0.6.5 contract). */
+    private static boolean suppressDeepThink(boolean deepThink, String quant) {
+        return OpenWeightModuleItem.QUANT_INT4.equals(quant) ? false : deepThink;
+    }
+
+    private static int quantize(int total, String quant) {
+        if (OpenWeightModuleItem.QUANT_INT8.equals(quant)) {
+            return Math.max(1, (total + 1) / 2);
+        }
+        if (OpenWeightModuleItem.QUANT_INT4.equals(quant)) {
+            return Math.max(1, (total + 3) / 4);
+        }
+        return total;
+    }
+
+    /**
      * The local-fallback slowdown multiplier: how much slower the fallback gateway's local run is
      * than the cloud round. A local model bound to the gateway behaves better than no model at all.
      */
@@ -227,6 +334,7 @@ public final class AIModelDefinition {
         private final ResourceLocation id;
         private final String displayKey;
         private final Camp camp;
+        private Family family = Family.QWEN;
         private int vramTerabytes;
         private int cwuPerTick;
         private long tokenCostPerRound;
@@ -291,6 +399,12 @@ public final class AIModelDefinition {
         /** Local-fallback slowdown multiplier for this model (default 4.0 = no model). */
         public Builder fallbackSlowdown(double multiplier) {
             this.fallbackSlowdown = multiplier;
+            return this;
+        }
+
+        /** 0.6.6 — the open-weight family whose LoRA cards this model accepts. */
+        public Builder family(Family family) {
+            this.family = family;
             return this;
         }
 
