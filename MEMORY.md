@@ -97,6 +97,7 @@
 - `run/server/eula.txt` 从未置 true（P00 当时 runServer 实际在 EULA 检查处退出）；`run/gametest/eula.txt` 已按 README 流程置 true。
 - 机器有 `DISPLAY=:1` 与 NVIDIA GPU：`runClient` 可启动到主菜单并完整装载 GT 资源（两台机器 overlay 贴图零报错）。
 - **用户使用 fish shell**：环境脚本用仓库内 `env.fish`（与 `env.sh` 语义一致；`return 1` 而非 exit）。系统默认 java 是 OpenJDK 25 —— 必须先 source 环境脚本再跑 `./gradlew`，否则 Gradle 8.10 的 Groovy 在 Java 25 上报 "Unsupported class file major version 69"，且会误用 `~/.gradle` 重新下载 wrapper。
+- **runClient 的日志只进 gradle stdout，没有 `run/logs/latest.log`**：冒烟判据直接 grep gradlew 的重定向文件（「Sound engine started」= 到达主菜单；再查 `Failed to load|Using missing texture|Unable to load model` 与新贴图名）。别按 vanilla 习惯等 run/logs。
 - 移交后待办：`telemetry_ore_washer` 正式贴图与 0.2 全套（17 张：9 物品 + 4 台机器 8 张 overlay）均已交付并接入 `src/main/resources`（`Public/README.md` 是美术清单与分层复用指南）。
 
 ## 0.3 IV 自建算力已完成（2026-11-27，0.3.0）
@@ -249,3 +250,16 @@
 - **测试世界是持久化的**：上一轮失败的用例会在地图里留下掉落物，让下一轮的既有用例（如 `DatacenterTests.hardwareHatchOwnsAndDropsInstalledItems`，断言某 AABB 内无物品实体）假失败。复查前一律按 CI 步骤 `rm -rf run/gametest` 重建平坦世界。
 - **⚠️ 写进配方的物品内容也必须是 `Ingredient`**：不只是读取（`copyInner` 在结算时 `(Ingredient) content` 强转，`ItemStack` 会抛 `ClassCastException: ItemStack cannot be cast to Ingredient` 把机器 tick 打崩）。手工构造内容一律 `new Content(SizedIngredient.create(stack), chance, maxChance, boost)`（GT 自己 `outputItems(ItemStack)` 就是这么做的）。这个坑只在「中毒批次真实结算」时才暴露，纯构造配方的用例永远看不到——所以 0.6.6 专门加了 `poisonedBatchSettlesWithoutCrashing`（钉死投毒率、真跑清洗塔）。
 - **⚠️ 测试钩子不要用静态可变状态**：vanilla GameTest 同批用例**并行**执行，任何 `static volatile` 的「钉死参数」都会渗进兄弟用例（0.6.6 的投毒率一度污染 `poisonTravelsFromDatasetToCard`）。可调参数挂到**机器实例**上（`ScrubbingRecipeLogic.setPoisonOneIn` 现在就是实例方法），测试只改自己那台机器。
+
+## 0.6.8 闭源蒸馏 + 风控博弈 + GRPO 自我博弈 + KV Cache 热流体（2026-12-04，feat/0.6.8-distill-grpo-kv）
+
+- **⚠️ GTCEu 7.4.0 流体输入/输出仓的注册 id 是 `<tier>_output_hatch` / `<tier>_input_hatch`**（如 `gtceu:luv_output_hatch`），不是 `export_hatch`/`import_hatch`。按部件类型找流体仓一律 `getDefinition().getId().getPath().endsWith("output_hatch")`；且 `TieredIOPartMachine.io` 是 protected 无公开 getter，只能靠 id 后缀判方向（MoE 路由机排气 KV 流体就是这么找出口的）。
+- **⚠️ 流体仓 `fill()` 受 IO 方向门禁（`canCapInput()`）**：机器侧往输出仓写流体必须走 `NotifiableFluidTank#fillInternal`，普通 `fill` 会被静默拒绝（0 mB），GameTest 里表现为「排气永远为 0」且无任何报错。
+- **⚠️ 已成型的多方块永不重扫部件**：新增 hatch 方块必须在**第一次 `ensureFormed` 之前**摆到世界里（同步 GameTest 尤其如此）；先成型再补方块，部件永远不进结构，`getParts()` 里根本看不到。
+- **⚠️ GameTest 区域复用只清方块不清物品实体**：新测试类加入批次后调度位移，早前用例洒出的掉落物会漂进后续用例的半径断言（`hardwareHatchOwnsAndDropsInstalledItems` 假失败）。已在 `DatacenterTests` 加场地卫生：测试开头把模板盒（`AABB(absolutePos(0,0,0), absolutePos(14,11,14)).inflate(1)`）内的 ItemEntity 全部 discard。新测试类要动批次顺序时先想这条。
+- **`SizedIngredient.create(ItemStack)` 对无特殊 NBT 匹配的堆栈只按物品匹配**：配方 ingredient 不含 NBT 时能匹配任意 NBT 变体——水印数据集→蒸馏数据集的「NBT 域传递」配方不能靠 ingredient 携带域。方案：`ScrubbingRecipeLogic` 在 IN 结算时从塔的物流总线捕获模板域写进塔的 `@Persisted pendingWashDomain`，OUT 结算时按该域盖章输出（`withStampedDistillate`）。
+- **卫星站的自动售卖总线会吃掉高纯数据集**：蒸馏种子数据必须走控制器自身的 `inputSlot`（过滤器已扩展为 清洁数据集 ∪ 高纯数据集 ∪ 开放权重模块），放到导入总线上会被 `autoSell` 卖掉，蒸馏永远拿不到域。
+- **账本风险状态全部持久化**：`CloudTokenLedger` 的 suspicion/distillStreak/lastDistillTick/banReasons 走 SavedData NBT（`banReasons`/`distillRisk` 组），跨重启保留；软阈值（suspicion≥8）触发凭据架自动轮换，硬阈值（12）403 封禁 12000 tick。
+- **GRPO 强化是幂等重试**：`finishRun` 里 reinforce 在导出检查之后且可重入（模块 NBT `hc_grpo` `Math.min(3, level+1)`），跑完但导出被堵时重试不会双加；领域窗口 `domainWindow`（long 打包 8 槽×3bit）只在**成功导出后** push。
+- **UI 布局约束**：卫星站加蒸馏行后，4 槽位行距 22px、按钮行错位摆放才满足 MachineUiTests 的 MIN_GAP=3px；新增多方块控制页一律 `MachineUi.multiblockControls(1)` 单行。
+- **GameTest 排程**：0.6.8 新增 `DistillGrpoKvTests` 7 例（纯合约/风险博弈/蒸馏+掩护/凭据轮换/去水印/GRPO/ KV 排气），`runGametest 128/128`（119 + 7 + MachineUiTests 2 新断言并入既有用例）。KV 排气用例必须在成型**前**放好流体仓，且靠压缩 KV 缓存冷启动加速（8000 mB → 100 tick 内 ONLINE）。

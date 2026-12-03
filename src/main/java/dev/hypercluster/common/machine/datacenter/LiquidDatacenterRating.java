@@ -70,6 +70,12 @@ public final class LiquidDatacenterRating {
     /** PCB coolant keeps the cold plates cooler: 15% less cooling power. */
     public static final double PCB_COOLANT_EFFICIENCY = 0.85;
 
+    /**
+     * 0.6.8 — compressed KV Cache is the coldest cold-plate fill there is (dense, and its heat
+     * was already sunk once inside the context compressor): 30% less cooling power than water.
+     */
+    public static final double COMPRESSED_KV_CACHE_EFFICIENCY = 0.70;
+
     /** The one time the acceptance asks to prove a single rack drives the vanilla research loop. */
     public static final int RESEARCH_STATION_CWUT = 32;
 
@@ -150,7 +156,8 @@ public final class LiquidDatacenterRating {
 
     /**
      * The cold-plate efficiency of a coolant fluid id: PCB coolant runs 15% cooler than distilled
-     * water, anything else is not a valid cold-plate fill (efficiency 0 = cannot provide).
+     * water, compressed KV Cache 30% cooler, anything else is not a valid cold-plate fill
+     * (efficiency 0 = cannot provide).
      */
     public static double coolantEfficiency(String fluidId) {
         if (fluidId == null) {
@@ -158,6 +165,10 @@ public final class LiquidDatacenterRating {
         }
         if (fluidId.endsWith(":pcb_coolant") || fluidId.endsWith(":pcb_coolant_")) {
             return PCB_COOLANT_EFFICIENCY;
+        }
+        // 0.6.8 — the context compressor's return flow doubles as premium cold-plate fill.
+        if (fluidId.endsWith(":compressed_kv_cache") || fluidId.endsWith(":compressed_kv_cache_")) {
+            return COMPRESSED_KV_CACHE_EFFICIENCY;
         }
         if (fluidId.endsWith(":distilled_water")) {
             return DISTILLED_WATER_EFFICIENCY;

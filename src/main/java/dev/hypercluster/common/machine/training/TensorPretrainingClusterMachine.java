@@ -28,6 +28,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import dev.hypercluster.common.data.TelemetryDomain;
 import dev.hypercluster.common.item.HyperClusterItems;
 import dev.hypercluster.common.item.OpenWeightModuleItem;
+import dev.hypercluster.common.item.SyntheticDatasetItem;
 import dev.hypercluster.common.machine.MachineUi;
 import dev.hypercluster.common.machine.MultiblockItemBuses;
 import dev.hypercluster.common.machine.datacenter.DatacenterFloorNetwork;
@@ -87,6 +88,26 @@ import javax.annotation.Nullable;
  * Pausing, tearing down, finishing or losing the structure releases the reservation at once;
  * losing memory mid-run (cabinet dark, modules pulled) is an OOM that falls back to the last
  * checkpoint.
+ *
+ * <p>
+ * <b>0.6.8 · GRPO self-play and the domain mix.</b> The cluster now accepts two more kinds of
+ * feedstock in its import bus:
+ *
+ * <ul>
+ * <li><b>Synthetic distillation data</b> (watermarked or scrubbed) trains at <b>double speed</b>
+ * — the shortcut of distilling from a closed-source model. Watermarked feedstock stamps
+ * {@code hc_watermark} onto the exported module: weaker deployed bonus and a red alert on the
+ * router. The scrubbed variant is the safe fast lane.</li>
+ * <li><b>An open-weight module for a GRPO self-play round</b> (post-training reinforcement):
+ * the cluster plays the model against itself, reserving the same VRAM and drinking the same
+ * CWU/t as a training run; the module comes back with one more persisted reinforcement level
+ * (up to {@value GrpoPlan#MAX_LEVEL}), raising its deployed inference-bonus ceiling.</li>
+ * </ul>
+ *
+ * <p>
+ * The cluster also records the domain of every dataset run in a sliding window
+ * ({@link DomainMix}): a single-domain streak stamps an overfitting penalty on the exported
+ * module; a window that has seen all four domains stamps the balanced bonus instead.
  */
 public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockMachine
                                              implements IMachineLife, VramConsumer {
@@ -105,6 +126,7 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         LOW_POWER,
         NO_POWER_CHECKPOINT_LOST,
         TRAINING,
+        GRPO_CAPPED,
         OUTPUT_BLOCKED,
         PAUSED
     }
@@ -148,6 +170,35 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
     @Persisted
     @DescSynced
     protected boolean onBackupPower = false;
+    /**
+     * 0.6.8 · the packed domain window of the last {@link DomainMix#WINDOW} completed dataset
+     * runs (three bits each, newest at the low end).
+     */
+    @Persisted
+    @DescSynced
+    protected long domainWindow = DomainMix.EMPTY;
+    /** 0.6.8 · true while the active run is a GRPO self-play round (dataset runs are false). */
+    @Persisted
+    @DescSynced
+    protected boolean grpoRound = false;
+    /**
+     * 0.6.8 · the module a GRPO round is (or was) reinforcing, kept from round start to export:
+     * the round consumed the import bus's copy, and the reinforced weights are minted from here.
+     */
+    @Persisted
+    protected net.minecraft.world.item.ItemStack grpoModule = net.minecraft.world.item.ItemStack.EMPTY;
+    /** 0.6.8 · completed GRPO self-play rounds (display counter). */
+    @Persisted
+    @DescSynced
+    protected int completedGrpoRounds = 0;
+    /** 0.6.8 · the feedstock of the active (or last) run: {@code none}/{@code synthetic}. */
+    @Persisted
+    @DescSynced
+    protected boolean syntheticFeed = false;
+    /** 0.6.8 · true when the active (or last) run fed watermarked synthetic data. */
+    @Persisted
+    @DescSynced
+    protected boolean syntheticWatermarked = false;
 
     @DescSynced
     protected RunState state = RunState.IDLE;
@@ -172,7 +223,11 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         super(holder, args);
         this.datasetSlot = new CustomItemStackHandler(1);
         // 0.6.6: every domain's high-purity dataset trains (mining, chemical, metallurgy, assembly).
-        this.datasetSlot.setFilter(TelemetryDomain::isDataset);
+        // 0.6.8: so do the distilled synthetic datasets, and an open-weight module starts a GRPO
+        // self-play round instead of a dataset run.
+        this.datasetSlot.setFilter(stack -> TelemetryDomain.isDataset(stack) ||
+                SyntheticDatasetItem.isSynthetic(stack) ||
+                stack.is(HyperClusterItems.OPEN_WEIGHT_MODULE.get()));
     }
 
     @Override
@@ -223,6 +278,36 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
 
     public boolean isOnBackupPower() {
         return onBackupPower;
+    }
+
+    /** 0.6.8 · the packed domain window of the last completed dataset runs. */
+    public long getDomainWindow() {
+        return domainWindow;
+    }
+
+    /** 0.6.8 · how many distinct domains the window currently remembers. */
+    public int getWindowDistinctDomains() {
+        return DomainMix.distinctDomains(domainWindow);
+    }
+
+    /** 0.6.8 · true while the active run is a GRPO self-play round. */
+    public boolean isGrpoRound() {
+        return grpoRound;
+    }
+
+    /** 0.6.8 · completed GRPO self-play rounds so far. */
+    public int getCompletedGrpoRounds() {
+        return completedGrpoRounds;
+    }
+
+    /** 0.6.8 · true when the active (or last) run fed distilled synthetic data. */
+    public boolean isSyntheticFeed() {
+        return syntheticFeed;
+    }
+
+    /** 0.6.8 · true when the active (or last) run fed watermarked synthetic data. */
+    public boolean isSyntheticWatermarked() {
+        return syntheticWatermarked;
     }
 
     /**
@@ -406,16 +491,32 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
             state = RunState.PAUSED;
             return;
         }
-        ItemStack dataset = dataset(true);
-        if (dataset.isEmpty()) {
+        ItemStack feedstock = dataset(true);
+        if (feedstock.isEmpty()) {
             state = RunState.NO_DATASET;
             return;
         }
-        int circuit = selectedCircuit();
-        AIModelDefinition model = TrainingRating.trainingModelOfCircuit(circuit);
-        if (model == null) {
-            state = RunState.NO_MODEL;
-            return;
+        boolean grpo = feedstock.is(HyperClusterItems.OPEN_WEIGHT_MODULE.get());
+        AIModelDefinition model;
+        if (grpo) {
+            // 0.6.8 · GRPO self-play: the module's own model id is the contract; the circuit is
+            // ignored. Unknown or closed-source ids refuse (never a silent reroute).
+            model = AIModels.catalog().get(OpenWeightModuleItem.modelId(feedstock));
+            if (model == null || !model.isLocal()) {
+                state = RunState.NO_MODEL;
+                return;
+            }
+            if (!GrpoPlan.canReinforce(OpenWeightModuleItem.grpo(feedstock))) {
+                state = RunState.GRPO_CAPPED;
+                return;
+            }
+        } else {
+            int circuit = selectedCircuit();
+            model = TrainingRating.trainingModelOfCircuit(circuit);
+            if (model == null) {
+                state = RunState.NO_MODEL;
+                return;
+            }
         }
         if (maintenance != null && maintenance.getNumMaintenanceProblems() > 0) {
             state = RunState.LOW_POWER;
@@ -424,8 +525,8 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         // VRAM gate: an oversized job refuses to start (OOM) instead of degrading silently.
         // 0.6.5: the job's VRAM scales with the trained model (体量差异化), floor at 96 TB.
         // 0.6.6: the gate asks the ledger — what is left once every other consumer's reservation
-        // is booked (防双花).
-        int need = requiredVram();
+        // is booked (防双花). 0.6.8: a GRPO round reserves the same footprint.
+        int need = grpo ? GrpoPlan.roundVram(model) : requiredVram();
         if (VramLedger.headroomFor(this) < need) {
             state = RunState.OOM;
             return;
@@ -448,18 +549,40 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
             state = RunState.OOM;
             return;
         }
-        TelemetryDomain trained = TelemetryDomain.ofDataset(dataset);
-        this.domain = trained == null ? TrainingRating.DOMAIN_MINING : trained.id();
         this.trainedModelId = model.id().toString();
         // Scale the run to the model's size (体量差异化): a 64 TB model trains 4x the 16 TB base.
-        this.totalTicks = TrainingRating.scaledTrainingTicks(model);
+        this.totalTicks = grpo ? GrpoPlan.roundTicks(model) : scaledDatasetTicks(model, feedstock);
+        // GRPO rounds are short self-play passes: no checkpoints, no resume halfway.
+        this.checkpointPercent = grpo ? 0 : this.checkpointPercent;
         // Resume from the persisted checkpoint instead of restarting a half-done run.
         this.progressTicks = savedProgressTicks();
         this.running = true;
         this.onBackupPower = false;
-        this.state = RunState.TRAINING;
-        dataset(false);
+        this.grpoRound = grpo;
+        this.syntheticFeed = !grpo && SyntheticDatasetItem.isSynthetic(feedstock);
+        this.syntheticWatermarked = this.syntheticFeed && SyntheticDatasetItem.isWatermarked(feedstock);
+        if (grpo) {
+            // The round consumes the module now and mints the reinforced copy at export.
+            this.grpoModule = dataset(false).copy();
+            this.domain = OpenWeightModuleItem.domain(this.grpoModule);
+            this.state = RunState.TRAINING;
+        } else {
+            TelemetryDomain trained = syntheticFeed ? SyntheticDatasetItem.domain(feedstock) :
+                    TelemetryDomain.ofDataset(feedstock);
+            this.domain = trained == null ? TrainingRating.DOMAIN_MINING : trained.id();
+            this.state = RunState.TRAINING;
+            dataset(false);
+        }
         updateRenderState();
+    }
+
+    /**
+     * 0.6.8 · ticks one dataset run takes: the model-scaled base run, halved for distilled
+     * synthetic feedstock — the whole point of distilling from a closed-source model.
+     */
+    protected int scaledDatasetTicks(AIModelDefinition model, ItemStack feedstock) {
+        int ticks = TrainingRating.scaledTrainingTicks(model);
+        return SyntheticDatasetItem.isSynthetic(feedstock) ? Math.max(1, ticks / 2) : ticks;
     }
 
     /**
@@ -514,7 +637,8 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         int before = progressTicks;
         progressTicks++;
         this.progressPercent = Math.min(100.0, progressTicks * 100.0 / totalTicks);
-        if (TrainingRating.crossesCheckpoint(before, progressTicks, totalTicks)) {
+        // 0.6.8: GRPO self-play rounds are short — no checkpoint writes, no resume halfway.
+        if (!grpoRound && TrainingRating.crossesCheckpoint(before, progressTicks, totalTicks)) {
             this.checkpointPercent = TrainingRating.checkpointPercent(progressTicks, totalTicks);
         }
         if (progressTicks >= totalTicks) {
@@ -587,17 +711,43 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
 
     /** Export the completed checkpoint exactly once. A full bus leaves the checkpoint intact. */
     protected void finishRun() {
-        ItemStack module = OpenWeightModuleItem.create(
-                new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()), domain,
-                TrainingRating.PRECISION, TrainingRating.moduleVersion(100), completedRuns + 1,
-                trainedModelId);
+        ItemStack module;
+        TelemetryDomain trainedDomain = null;
+        if (grpoRound) {
+            // 0.6.8 · a GRPO round exports the same weights, one reinforcement level higher.
+            // Idempotent across retries: grpoModule keeps its pre-round level until export lands.
+            module = OpenWeightModuleItem.reinforce(grpoModule);
+        } else {
+            module = OpenWeightModuleItem.create(
+                    new ItemStack(HyperClusterItems.OPEN_WEIGHT_MODULE.get()), domain,
+                    TrainingRating.PRECISION, TrainingRating.moduleVersion(100), completedRuns + 1,
+                    trainedModelId);
+            // 0.6.8 · the weight-quality stamps: watermark contamination from unscrubbed
+            // synthetic feedstock, then the domain-mix verdict (balanced wins, overfit loses).
+            trainedDomain = TelemetryDomain.byId(domain);
+            if (syntheticWatermarked) {
+                module = OpenWeightModuleItem.markWatermarked(module);
+            }
+            module = DomainMix.verdictAfter(domainWindow, trainedDomain).applyTo(module);
+        }
         if (!MultiblockItemBuses.export(this, module, false)) {
             this.state = RunState.OUTPUT_BLOCKED;
             return;
         }
-        this.completedRuns++;
+        if (grpoRound) {
+            this.completedGrpoRounds++;
+            this.grpoModule = net.minecraft.world.item.ItemStack.EMPTY;
+        } else {
+            // The window only advances once the export really landed — a jammed bus retries
+            // the very same verdict, never a double push.
+            this.domainWindow = DomainMix.push(domainWindow, trainedDomain);
+            this.completedRuns++;
+        }
         this.outputPending = false;
         this.running = false;
+        this.grpoRound = false;
+        this.syntheticFeed = false;
+        this.syntheticWatermarked = false;
         this.progressTicks = 0;
         this.checkpointPercent = 0;
         this.progressPercent = 0;
@@ -610,7 +760,10 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
         if (!datasetSlot.getStackInSlot(0).isEmpty()) {
             return datasetSlot.extractItem(0, 1, simulate);
         }
-        return MultiblockItemBuses.take(this, TelemetryDomain::isDataset, 1, simulate);
+        // 0.6.8 · datasets, distilled synthetic data and GRPO modules all ride the import bus.
+        return MultiblockItemBuses.take(this, stack -> TelemetryDomain.isDataset(stack) ||
+                SyntheticDatasetItem.isSynthetic(stack) ||
+                stack.is(HyperClusterItems.OPEN_WEIGHT_MODULE.get()), 1, simulate);
     }
 
     public int hostVramCapacity() {
@@ -740,6 +893,27 @@ public class TensorPretrainingClusterMachine extends WorkableElectricMultiblockM
                         lines.add(Component.translatable(uiKey + "model",
                                 Component.translatable(selected.displayKey()).withStyle(ChatFormatting.AQUA))
                                 .withStyle(ChatFormatting.GRAY));
+                    }
+                    // 0.6.8 · the domain mix (anti-overfitting) and the GRPO round counter.
+                    int distinct = DomainMix.distinctDomains(domainWindow);
+                    lines.add(Component.translatable(uiKey + "domains",
+                            Component.literal(String.valueOf(distinct))
+                                    .withStyle(distinct >= DomainMix.BALANCED_DISTINCT ?
+                                            ChatFormatting.GREEN : ChatFormatting.AQUA),
+                            Component.literal(String.valueOf(DomainMix.headStreak(domainWindow)))
+                                    .withStyle(DomainMix.overfitLevel(domainWindow) > 0 ?
+                                            ChatFormatting.RED : ChatFormatting.GRAY))
+                            .withStyle(ChatFormatting.GRAY));
+                    if (completedGrpoRounds > 0 || grpoRound) {
+                        lines.add(Component.translatable(uiKey + "grpo",
+                                Component.literal(String.valueOf(completedGrpoRounds))
+                                        .withStyle(ChatFormatting.LIGHT_PURPLE))
+                                .withStyle(ChatFormatting.GRAY));
+                    }
+                    if (syntheticFeed) {
+                        lines.add(Component.translatable(
+                                uiKey + (syntheticWatermarked ? "feed.watermarked" : "feed.synthetic"))
+                                .withStyle(syntheticWatermarked ? ChatFormatting.RED : ChatFormatting.GREEN));
                     }
                     lines.add(Component.translatable(uiKey + "progress",
                             Component.literal(String.format(Locale.ROOT, "%.1f%%", getProgressPercent()))

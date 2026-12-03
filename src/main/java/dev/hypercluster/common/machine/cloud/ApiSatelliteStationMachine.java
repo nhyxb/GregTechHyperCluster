@@ -40,9 +40,12 @@ import dev.hypercluster.client.sound.MachineLoopSounds;
 import dev.hypercluster.common.cloud.CloudModels;
 import dev.hypercluster.common.cloud.CloudPricing;
 import dev.hypercluster.common.cloud.CloudTokenLedger;
+import dev.hypercluster.common.cloud.DistillPlan;
 import dev.hypercluster.common.data.HyperClusterSounds;
+import dev.hypercluster.common.data.TelemetryDomain;
 import dev.hypercluster.common.item.CredentialCardItem;
 import dev.hypercluster.common.item.HyperClusterItems;
+import dev.hypercluster.common.item.SyntheticDatasetItem;
 import dev.hypercluster.common.item.TokenCreditCardItem;
 import dev.hypercluster.common.machine.MachineUi;
 import dev.hypercluster.common.machine.MultiblockItemBuses;
@@ -96,8 +99,17 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
     /** Stable recipe id of the one demo closed-source service round (part of the cache key). */
     public static final String DEMO_RECIPE_ID = "hypercluster:cloud_scrub_demo";
 
+    /** 0.6.8 · stable recipe id of a distilled round (its own cache key dimension). */
+    public static final String DISTILL_RECIPE_ID = "hypercluster:cloud_distill";
+
     /** Output of the demo service: one clean dataset becomes one high-purity mining dataset. */
     public static final int DEMO_OUTPUT_PER_ROUND = 1;
+
+    /**
+     * 0.6.8 · the credential rack: the station can hold up to this many bound API credential
+     * cards and rotates among them when the active account draws the provider's attention.
+     */
+    public static final int CREDENTIAL_SLOTS = 3;
 
     /** Why the station currently refuses to start a new cloud round (transient, UI only). */
     public enum WaitingReason {
@@ -117,9 +129,13 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
     // GUI slots (all server-side; the ledger is the single source of truth) //
     ///////////////////////////////////////////////////////////////////////////////////////////////
 
-    /** The bound API credential card — whose account this station operates on. */
+    /** The bound API credential cards — the active one is {@link #activeCredential}. */
     @Persisted
     protected final CustomItemStackHandler credentialSlot;
+    /** 0.6.8 · index of the credential slot whose account this station currently operates on. */
+    @Persisted
+    @DescSynced
+    protected int activeCredential = 0;
     /** Input retained for worlds with datasets previously uploaded through the controller. */
     @Persisted
     protected final CustomItemStackHandler sellSlot;
@@ -148,6 +164,13 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
     @Persisted
     @DescSynced
     protected boolean batchMode = false;
+    /**
+     * 0.6.8 · distillation mode: the round asks the closed-source model for watermarked
+     * synthetic data instead of running the demo service — dearer, and watched by the provider.
+     */
+    @Persisted
+    @DescSynced
+    protected boolean distillMode = false;
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
     // The active round (persisted across save/reload; its order lives in the ledger) //
@@ -182,6 +205,17 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
     @Persisted
     @DescSynced
     protected int taskTicksRemaining = 0;
+    /**
+     * 0.6.8 · the training domain id of the dataset the active round consumed (its watermarked
+     * synthetic twin carries the same domain). Empty for a demo round.
+     */
+    @Persisted
+    @DescSynced
+    protected String taskDomain = "";
+    /** 0.6.8 · whether the active round was started as a distilled round (fixed at round start). */
+    @Persisted
+    @DescSynced
+    protected boolean taskDistill = false;
 
     /** Runtime: does this machine currently hold one cloud session of the account (429 gate). */
     protected boolean sessionHeld = false;
@@ -199,7 +233,8 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
 
     public ApiSatelliteStationMachine(IMachineBlockEntity holder, Object... args) {
         super(holder, args);
-        this.credentialSlot = new CustomItemStackHandler(1);
+        // 0.6.8: three credential slots — the station rotates accounts when one draws suspicion.
+        this.credentialSlot = new CustomItemStackHandler(CREDENTIAL_SLOTS);
         this.credentialSlot.setFilter(
                 stack -> stack.is(HyperClusterItems.API_CREDENTIAL_CARD.get()));
         this.sellSlot = new CustomItemStackHandler(1);
@@ -207,8 +242,13 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         this.sellSlot.setFilter(CloudPricing::isStationGoods);
         this.cardSlot = new CustomItemStackHandler(1);
         this.cardSlot.setFilter(stack -> stack.is(HyperClusterItems.TOKEN_CREDIT_CARD.get()));
+        // 0.6.8 · distillation seeds the extraction with a domain: the controller slot accepts
+        // the plain clean dataset (mining default) or any high-purity domain dataset. High-purity
+        // datasets must ride THIS slot, never the buses — the station auto-sells whatever appears
+        // on its import buses (that is the sell path) and would eat the seed first.
         this.inputSlot = new CustomItemStackHandler(1);
-        this.inputSlot.setFilter(stack -> stack.is(HyperClusterItems.CLEAN_DATASET.get()));
+        this.inputSlot.setFilter(stack -> stack.is(HyperClusterItems.CLEAN_DATASET.get()) ||
+                TelemetryDomain.isDataset(stack));
         this.outputSlot = new CustomItemStackHandler(1) {
 
             @Override
@@ -216,7 +256,9 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
                 return 64;
             }
         };
-        this.outputSlot.setFilter(stack -> stack.is(HyperClusterItems.HIGH_PURITY_MINING_DATASET.get()));
+        // 0.6.8: distillation rounds export the watermarked synthetic dataset too.
+        this.outputSlot.setFilter(stack -> stack.is(HyperClusterItems.HIGH_PURITY_MINING_DATASET.get()) ||
+                SyntheticDatasetItem.isWatermarkedItem(stack.getItem()));
     }
 
     @Override
@@ -243,11 +285,95 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         return getLevel() instanceof ServerLevel serverLevel ? CloudTokenLedger.getOrCreate(serverLevel) : null;
     }
 
-    /** The bound account owner, or null without a bound credential card. */
+    /**
+     * The bound account owner of the <b>active</b> credential slot, or null without one. A
+     * stale pointer (the card was pulled while the station was off) falls back to the first
+     * bound card, so old single-card worlds keep operating.
+     */
     @Nullable
     public UUID accountOwner() {
-        ItemStack card = credentialSlot.getStackInSlot(0);
-        return CredentialCardItem.owner(card);
+        ItemStack card = activeCredentialCard();
+        return card.isEmpty() ? null : CredentialCardItem.owner(card);
+    }
+
+    /** The card in the active credential slot ({@code EMPTY} when that slot is blank). */
+    public ItemStack activeCredentialCard() {
+        int index = Math.max(0, Math.min(CREDENTIAL_SLOTS - 1, activeCredential));
+        ItemStack card = credentialSlot.getStackInSlot(index);
+        if (!card.isEmpty() && CredentialCardItem.isBound(card)) {
+            return card;
+        }
+        for (int slot = 0; slot < credentialSlot.getSlots(); slot++) {
+            ItemStack candidate = credentialSlot.getStackInSlot(slot);
+            if (!candidate.isEmpty() && CredentialCardItem.isBound(candidate)) {
+                this.activeCredential = slot;
+                return candidate;
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    /** The active account's distillation suspicion, or 0 without a bound card. */
+    public int accountSuspicion() {
+        UUID owner = accountOwner();
+        CloudTokenLedger ledger = ledgerOrNull();
+        return owner != null && ledger != null ? ledger.suspicionOf(owner) : 0;
+    }
+
+    /** 0.6.8 · is the station billing distillation rounds (watermarked synthetic data)? */
+    public boolean isDistillMode() {
+        return distillMode;
+    }
+
+    /** 0.6.8 · the domain id of the dataset the active round consumed ({@code ""} for demo). */
+    public String getTaskDomain() {
+        return taskDomain;
+    }
+
+    /**
+     * 0.6.8 · the credential rack's rotation policy: whenever the active account is banned or
+     * has reached the soft suspicion threshold, the station moves to the next bound card whose
+     * account is clean (or at least cleaner). Returns true when it rotated. A mid-round station
+     * never rotates — the running round keeps its owner.
+     */
+    public boolean rotateCredentialIfNeeded(CloudTokenLedger ledger) {
+        if (taskActive) {
+            return false;
+        }
+        UUID owner = accountOwner();
+        if (owner == null) {
+            return false;
+        }
+        boolean dirty = ledger.isBanned(owner) ||
+                DistillPlan.shouldRotate(ledger.suspicionOf(owner));
+        if (!dirty) {
+            return false;
+        }
+        int slots = credentialSlot.getSlots();
+        for (int step = 1; step < slots; step++) {
+            int candidate = Math.floorMod(activeCredential + step, slots);
+            ItemStack card = credentialSlot.getStackInSlot(candidate);
+            if (card.isEmpty() || !CredentialCardItem.isBound(card)) {
+                continue;
+            }
+            UUID candidateOwner = CredentialCardItem.owner(card);
+            if (candidateOwner == null || ledger.isBanned(candidateOwner) ||
+                    DistillPlan.shouldRotate(ledger.suspicionOf(candidateOwner))) {
+                continue;
+            }
+            this.activeCredential = candidate;
+            markDirty();
+            return true;
+        }
+        return false;
+    }
+
+    /** Cycles the distillation mode (server-side only, like every persisted setting). */
+    public void setDistillMode(boolean distill) {
+        if (isRemote()) {
+            return;
+        }
+        this.distillMode = distill;
     }
 
     /** The world position of the feed horn (structure-relative: 5 up, 1 behind the controller). */
@@ -305,6 +431,19 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
 
     public CustomItemStackHandler getCardSlot() {
         return cardSlot;
+    }
+
+    /**
+     * 0.6.8 · the service input slot: the clean dataset (or, since distillation, any high-purity
+     * domain dataset seeding the extraction). Test-visible like the credential and card slots.
+     */
+    public CustomItemStackHandler getInputSlot() {
+        return inputSlot;
+    }
+
+    /** 0.6.8 · the credential-rack slot whose account this station currently operates on. */
+    public int getActiveCredentialIndex() {
+        return activeCredential;
     }
 
     public boolean isTaskActive() {
@@ -462,6 +601,11 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
             sessionHeld = ledger.beginSession(roundOwner);
         }
 
+        // 3.5) 0.6.8 · the credential rack: when the active account draws the provider's
+        // attention (ban or soft suspicion), the station pre-emptively rotates to the next
+        // clean card — but never in the middle of a round.
+        rotateCredentialIfNeeded(ledger);
+
         // 4) Run / start rounds.
         if (taskActive) {
             progressRound(ledger);
@@ -568,18 +712,30 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         }
 
         // Price the round and pre-deduct it as one order (order-id deduplicated by the ledger).
-        String key = CloudTokenLedger.cacheKey(owner, getPos().toShortString(), DEMO_RECIPE_ID,
+        // 0.6.8 · distillation rounds are a heavier ask (dearer, longer) with their own cache key.
+        String recipeId = distillMode ? DISTILL_RECIPE_ID : DEMO_RECIPE_ID;
+        String key = CloudTokenLedger.cacheKey(owner, getPos().toShortString(), recipeId,
                 model.id().toString(), tier);
         boolean cacheHit = ledger.isCacheHit(owner, key);
-        long price = CloudPricing.taskPrice(model.tokenCostPerRound(), tier, cacheHit, batchMode, highAlt);
+        long price = CloudPricing.taskPrice(
+                distillMode ? DistillPlan.ROUND_PRICE : model.tokenCostPerRound(),
+                tier, cacheHit, batchMode, highAlt);
         String orderId = UUID.randomUUID().toString();
         CloudTokenLedger.HoldResult hold = ledger.hold(owner, orderId, price);
         switch (hold) {
             case GRANTED, ALREADY_HELD, ALREADY_SETTLED -> {
                 ledger.recordCacheKey(owner, key);
-                consumeInput();
+                TelemetryDomain consumed = consumeInput();
+                // 0.6.8 · the extraction itself is what the provider watches: book the suspicion
+                // when the round starts; the 403 ban trips when the round settles (finishRound).
+                if (distillMode) {
+                    ledger.onDistillRound(owner);
+                }
                 startCloudRound(owner, orderId, price, key, cacheHit,
-                        CloudPricing.demoTaskTicks(tier, batchMode, weather, highAlt, false));
+                        CloudPricing.taskTicks(
+                                distillMode ? DistillPlan.BASE_ROUND_TICKS : CloudPricing.BASE_TASK_TICKS,
+                                tier, batchMode, weather, highAlt, false),
+                        consumed, distillMode);
                 this.sessionHeld = true;
             }
             case INSUFFICIENT -> {
@@ -605,12 +761,23 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
                 !demoBusInput(true).isEmpty();
     }
 
-    protected void consumeInput() {
+    /**
+     * Consumes one clean dataset and returns its domain ({@code null} for the demo chain's
+     * legacy mining dataset or a corrupted stack). 0.6.8 · distillation accepts every domain.
+     */
+    @Nullable
+    protected TelemetryDomain consumeInput() {
+        ItemStack consumed;
         if (refundedDatasets > 0) {
             refundedDatasets--;
-        } else if (inputSlot.extractItem(0, 1, false).isEmpty()) {
-            demoBusInput(false);
+            consumed = new ItemStack(HyperClusterItems.CLEAN_DATASET.get());
+        } else {
+            consumed = inputSlot.extractItem(0, 1, false);
+            if (consumed.isEmpty()) {
+                consumed = demoBusInput(false);
+            }
         }
+        return consumed.isEmpty() ? null : TelemetryDomain.ofDataset(consumed);
     }
 
     private ItemStack demoBusInput(boolean simulate) {
@@ -618,7 +785,8 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
     }
 
     protected void startCloudRound(UUID owner, String orderId, long price, String cacheKey,
-                                   boolean cacheHit, int ticks) {
+                                   boolean cacheHit, int ticks, @Nullable TelemetryDomain domain,
+                                   boolean distill) {
         this.taskActive = true;
         this.taskMode = 0;
         this.taskOrderId = orderId;
@@ -628,13 +796,20 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         this.taskCacheHit = cacheHit;
         this.taskTicksTotal = ticks;
         this.taskTicksRemaining = ticks;
+        // 0.6.8 · a distilled round without a domain seed (the plain clean dataset) extracts
+        // the mining domain — the same default the demo chain reports.
+        this.taskDomain = domain == null ?
+                (distill ? dev.hypercluster.common.machine.training.TrainingRating.DOMAIN_MINING : "") : domain.id();
+        this.taskDistill = distill;
         this.waitingReason = WaitingReason.NONE;
         updateRenderStateFor(waitingReason);
     }
 
     /** The gateway takes over: same task, ×4 duration, local EU, no Token billing. */
     protected void startFallbackRound(UUID owner, double weather, boolean highAlt) {
-        consumeInput();
+        // 0.6.8 · a fallback round never dials out, so a distilled task comes back WITHOUT the
+        // provider's watermark — the local gateway runs the extraction on home silicon.
+        TelemetryDomain domain = consumeInput();
         this.taskActive = true;
         this.taskMode = 1;
         this.taskOrderId = "";
@@ -642,17 +817,35 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         this.taskPrice = 0;
         this.taskCacheKey = "";
         this.taskCacheHit = false;
-        this.taskTicksTotal = CloudPricing.demoTaskTicks(CloudPricing.InferenceTier.MEDIUM, batchMode,
-                weather, highAlt, true);
+        this.taskTicksTotal = CloudPricing.taskTicks(
+                distillMode ? DistillPlan.BASE_ROUND_TICKS : CloudPricing.BASE_TASK_TICKS,
+                CloudPricing.InferenceTier.MEDIUM, batchMode, weather, highAlt, true);
         this.taskTicksRemaining = this.taskTicksTotal;
+        this.taskDomain = distillMode ?
+                (domain == null ? dev.hypercluster.common.machine.training.TrainingRating.DOMAIN_MINING : domain.id()) :
+                "";
+        this.taskDistill = distillMode;
         this.waitingReason = WaitingReason.NONE;
         updateRenderStateFor(waitingReason);
     }
 
     /** The round completed: settle the order (cloud) or record the fallback round. */
     protected void finishRound(CloudTokenLedger ledger) {
-        ItemStack output = new ItemStack(HyperClusterItems.HIGH_PURITY_MINING_DATASET.get(),
-                DEMO_OUTPUT_PER_ROUND);
+        // 0.6.8 · the round's output: the demo chain's mining dataset, or the distilled task's
+        // synthetic dataset of the consumed domain. A fallback distillation comes back clean —
+        // only the cloud round carries the provider's watermark.
+        ItemStack output;
+        if (taskDistill && !taskDomain.isEmpty()) {
+            TelemetryDomain domain = TelemetryDomain.byId(taskDomain);
+            if (taskMode == 1) {
+                // The gateway ran the extraction locally: no provider watermark in the result.
+                output = SyntheticDatasetItem.distilled(domain == null ? TelemetryDomain.MINING : domain);
+            } else {
+                output = SyntheticDatasetItem.watermarked(domain == null ? TelemetryDomain.MINING : domain);
+            }
+        } else {
+            output = new ItemStack(HyperClusterItems.HIGH_PURITY_MINING_DATASET.get(), DEMO_OUTPUT_PER_ROUND);
+        }
         if (!MultiblockItemBuses.export(this, output, false)) {
             waitingReason = WaitingReason.OUTPUT_BLOCKED;
             updateRenderStateFor(waitingReason);
@@ -663,6 +856,14 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
             UUID roundOwner = taskOwner();
             if (roundOwner != null) {
                 ledger.endSession(roundOwner);
+                if (taskDistill && !taskDomain.isEmpty()) {
+                    // The provider compares the delivered synthetic data against its models:
+                    // crossing the suspicion limit trips the 403 account ban right here.
+                    ledger.checkDistillBan(roundOwner);
+                } else {
+                    // 0.6.8 · cover traffic: an ordinary cloud round washes suspicion off.
+                    ledger.onCoverRound(roundOwner);
+                }
             }
             this.sessionHeld = false;
         } else {
@@ -677,6 +878,8 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         this.taskOrderId = "";
         this.taskOwnerUuid = "";
         this.taskPrice = 0;
+        this.taskDomain = "";
+        this.taskDistill = false;
         this.waitingReason = WaitingReason.NONE;
         updateRenderStateFor(waitingReason);
     }
@@ -706,6 +909,8 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         this.taskOrderId = "";
         this.taskOwnerUuid = "";
         this.taskPrice = 0;
+        this.taskDomain = "";
+        this.taskDistill = false;
         this.waitingReason = WaitingReason.NONE;
         updateRenderStateFor(waitingReason);
     }
@@ -852,16 +1057,20 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
         String uiKey = "hypercluster.machine.api_satellite_station.";
         int tokenY = 13;
         int settingsY = 35;
-        WidgetGroup controls = MachineUi.multiblockControls(53);
+        int distillY = 56; // 3 px clearance below the settings row (MachineUiTests MIN_GAP)
+        WidgetGroup controls = MachineUi.multiblockControls(distillY + 18);
 
         controls.addWidgets(
                 MachineUi.label(0, 0, 66, uiKey + "label.credential"),
-                controlSlot(credentialSlot, 12, tokenY, true, uiKey + "credential_slot"),
-                MachineUi.label(70, 0, 58, uiKey + "label.card"),
-                controlSlot(cardSlot, 70, tokenY, true, uiKey + "card_slot"),
-                controlButton(92, tokenY, 42, () -> Component.translatable(uiKey + "deposit"),
+                // 0.6.8: the credential rack — up to three bound cards, rotation is automatic.
+                controlSlot(credentialSlot, 0, 8, tokenY, true, uiKey + "credential_slot"),
+                controlSlot(credentialSlot, 1, 30, tokenY, true, uiKey + "credential_slot"),
+                controlSlot(credentialSlot, 2, 52, tokenY, true, uiKey + "credential_slot"),
+                MachineUi.label(74, 0, 58, uiKey + "label.card"),
+                controlSlot(cardSlot, 0, 74, tokenY, true, uiKey + "card_slot"),
+                controlButton(96, tokenY, 36, () -> Component.translatable(uiKey + "deposit"),
                         uiKey + "deposit.tooltip", this::depositCard),
-                controlButton(138, tokenY, 44, () -> Component.translatable(uiKey + "withdraw"),
+                controlButton(136, tokenY, 46, () -> Component.translatable(uiKey + "withdraw"),
                         uiKey + "withdraw.tooltip", this::withdrawToCard));
 
         ToggleButtonWidget batch = new ToggleButtonWidget(0, settingsY, 18, 18, GuiTextures.BUTTON_BATCH,
@@ -873,16 +1082,26 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
                         () -> Component.translatable(uiKey + "tier." + selectedTier().name().toLowerCase(Locale.ROOT)),
                         uiKey + "tier.tooltip", this::cycleTier),
                 controlButton(90, settingsY, 92, () -> Component.translatable(selectedModel().displayKey()),
-                        uiKey + "model.tooltip", this::cycleModel));
+                        uiKey + "model.tooltip", this::cycleModel),
+                // 0.6.8: the distillation switch — watermarked synthetic data instead of the demo
+                // service. Dearer, watched by the provider's 403 model-extraction watch.
+                controlButton(0, distillY, 64,
+                        () -> Component.translatable(uiKey + "distill." + (distillMode ? "on" : "off")),
+                        uiKey + "distill.tooltip", () -> setDistillMode(!distillMode)),
+                controlButton(68, distillY, 114,
+                        () -> Component.translatable(uiKey + "active_credential",
+                                Component.literal(String.valueOf(
+                                        Math.max(0, Math.min(CREDENTIAL_SLOTS - 1, activeCredential)) + 1))),
+                        uiKey + "active_credential.tooltip", () -> {}));
         return MachineUi.multiblockPage(this, controls);
     }
 
-    private static SlotWidget controlSlot(CustomItemStackHandler inventory, int x, int y, boolean canInsert,
-                                          String tooltipKey) {
-        SlotWidget slot = new SlotWidget(inventory, 0, x, y, canInsert, true);
-        slot.setBackground(GuiTextures.SLOT);
-        slot.setHoverTooltips(Component.translatable(tooltipKey));
-        return slot;
+    private static SlotWidget controlSlot(CustomItemStackHandler inventory, int slot, int x, int y,
+                                          boolean canInsert, String tooltipKey) {
+        SlotWidget widget = new SlotWidget(inventory, slot, x, y, canInsert, true);
+        widget.setBackground(GuiTextures.SLOT);
+        widget.setHoverTooltips(Component.translatable(tooltipKey));
+        return widget;
     }
 
     /**
@@ -930,13 +1149,30 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
                     CloudTokenLedger ledger = ledger();
                     UUID owner = accountOwner();
                     if (owner != null) {
-                        // 0.6.6: a 429 ban cooldown tripped by jailbreak mining blocks the account.
+                        // 0.6.6/0.6.8: a ban cooldown blocks the account — 429 from jailbreak
+                        // mining, 403 from the distillation model-extraction watch.
                         long banTicks = ledger.banRemainingTicks(owner);
                         if (banTicks > 0) {
-                            lines.add(Component.translatable("hypercluster.machine.api_satellite_station.banned",
+                            boolean distillBan = CloudTokenLedger.BAN_REASON_DISTILLATION
+                                    .equals(ledger.banReason(owner));
+                            lines.add(Component.translatable(
+                                    "hypercluster.machine.api_satellite_station." +
+                                            (distillBan ? "banned403" : "banned"),
                                     Component.literal(String.valueOf((banTicks + 19) / 20))
                                             .withStyle(ChatFormatting.RED))
                                     .withStyle(ChatFormatting.RED));
+                        } else if (ledger.suspicionOf(owner) > 0) {
+                            // 0.6.8 · the model-extraction watch: live suspicion meter + streak.
+                            int streak = ledger.distillStreakOf(owner);
+                            lines.add(Component.translatable(
+                                    "hypercluster.machine.api_satellite_station.suspicion",
+                                    Component.literal(String.valueOf(ledger.suspicionOf(owner)))
+                                            .withStyle(ChatFormatting.YELLOW),
+                                    Component.literal(String.valueOf(DistillPlan.SUSPICION_LIMIT))
+                                            .withStyle(ChatFormatting.RED),
+                                    Component.literal(String.valueOf(streak))
+                                            .withStyle(streak > 0 ? ChatFormatting.YELLOW : ChatFormatting.GRAY))
+                                    .withStyle(ChatFormatting.GRAY));
                         }
                         lines.add(Component.translatable("hypercluster.machine.api_satellite_station.balance",
                                 Component.literal(FormattingUtil.formatNumbers(ledger.balance(owner)))
@@ -962,9 +1198,13 @@ public class ApiSatelliteStationMachine extends WorkableElectricMultiblockMachin
                                     CloudModels.leavingSoonCountdown(model, gameDay())))
                                     .withStyle(ChatFormatting.YELLOW)));
                     if (taskActive) {
+                        String roundKey = taskMode == 1 ?
+                                (taskDistill ? "hypercluster.machine.api_satellite_station.round.fallback_distill" :
+                                        "hypercluster.machine.api_satellite_station.round.fallback") :
+                                (taskDistill ? "hypercluster.machine.api_satellite_station.round.distill" :
+                                        "hypercluster.machine.api_satellite_station.round.cloud");
                         lines.add(Component.translatable(
-                                taskMode == 1 ? "hypercluster.machine.api_satellite_station.round.fallback" :
-                                        "hypercluster.machine.api_satellite_station.round.cloud",
+                                roundKey,
                                 Component.literal(FormattingUtil.formatNumbers(taskPrice))
                                         .withStyle(ChatFormatting.GOLD),
                                 Component.literal(String.valueOf(taskTicksTotal - taskTicksRemaining))

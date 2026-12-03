@@ -36,10 +36,14 @@ public class MachineUiTests {
     public static void satelliteStationControlBounds(GameTestHelper helper) {
         WidgetGroup page = openPage(helper, HyperClusterMachines.API_SATELLITE_STATION);
         WidgetGroup controls = checkMultiblockPage(helper, page);
-        helper.assertTrue(controls.getWidgetsByType(SlotWidget.class).size() == 2,
-                "station needs two account configuration slots");
+        // 0.6.8: three credential-rack slots + the Token card slot, two labels, and six text
+        // buttons (deposit, withdraw, tier, model, the distillation switch and the active
+        // credential line) around the one batch toggle.
+        helper.assertTrue(controls.getWidgetsByType(SlotWidget.class).size() == 4,
+                "station needs the three credential-rack slots and the Token card slot");
         helper.assertTrue(controls.getWidgetsByType(ImageWidget.class).size() == 2, "station needs two slot labels");
-        helper.assertTrue(controls.getWidgetsByType(ButtonWidget.class).size() == 4, "station needs four text buttons");
+        helper.assertTrue(controls.getWidgetsByType(ButtonWidget.class).size() == 6,
+                "station needs six text buttons (deposit/withdraw/tier/model/distill/active credential)");
         helper.assertTrue(controls.getWidgetsByType(SwitchWidget.class).size() == 1, "station needs a batch toggle");
         helper.succeed();
     }
@@ -155,6 +159,15 @@ public class MachineUiTests {
                 "the router needs the DeepThink toggle and the display toggle");
         helper.assertTrue(controls.getWidgetsByType(ButtonWidget.class).size() == 1,
                 "the router needs a local model selector");
+        helper.succeed();
+    }
+
+    @GameTest(template = "hc_floor", batch = BATCH)
+    public static void contextCompressorControlBounds(GameTestHelper helper) {
+        // 0.6.8: the compressor is a true recipe machine — its whole state is the status display.
+        WidgetGroup page = openPage(helper, HyperClusterMachines.CONTEXT_COMPRESSOR);
+        WidgetGroup controls = checkMultiblockPage(helper, page);
+        helper.assertTrue(controls.widgets.isEmpty(), "controller must be status-only");
         helper.succeed();
     }
 

@@ -831,7 +831,7 @@ public class CloudServiceTests {
                         LocalFallbackGatewayMachine gateway, ItemBusPartMachine input,
                         ItemBusPartMachine output) {}
 
-    private static ItemStack boundCard(UUID owner) {
+    static ItemStack boundCard(UUID owner) {
         ItemStack card = new ItemStack(HyperClusterItems.API_CREDENTIAL_CARD.get());
         CredentialCardItem.bind(card, owner, "tester");
         return card;
@@ -909,8 +909,8 @@ public class CloudServiceTests {
         helper.setBlock(new BlockPos(x, y, z), block.defaultBlockState());
     }
 
-    private static void primeStationEnergy(StationParts parts, GameTestHelper helper, long first,
-                                           long every, long last) {
+    static void primeStationEnergy(StationParts parts, GameTestHelper helper, long first,
+                                   long every, long last) {
         parts.energyHatch().energyContainer.addEnergy(parts.energyHatch().energyContainer
                 .getEnergyCapacity());
         for (long t = first; t <= last; t += every) {

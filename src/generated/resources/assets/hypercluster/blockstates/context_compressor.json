@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=east": {
+      "model": "hypercluster:block/machine/context_compressor",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "hypercluster:block/machine/context_compressor"
+    },
+    "facing=south": {
+      "model": "hypercluster:block/machine/context_compressor",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "hypercluster:block/machine/context_compressor",
+      "y": 270
+    }
+  }
+}

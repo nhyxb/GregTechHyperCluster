@@ -34,6 +34,7 @@ import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.wrapper.CombinedInvWrapper;
 import net.minecraftforge.items.wrapper.RangedWrapper;
 
+import dev.hypercluster.common.data.HyperClusterFluids;
 import dev.hypercluster.common.data.HyperClusterSounds;
 import dev.hypercluster.common.item.HyperClusterItems;
 import dev.hypercluster.common.item.LoraCardItem;
@@ -43,6 +44,7 @@ import dev.hypercluster.common.machine.datacenter.DatacenterFloorNetwork;
 import dev.hypercluster.common.machine.datacenter.DatacenterHardwareHatchMachine;
 import dev.hypercluster.common.machine.datacenter.DatacenterOpticalNetwork;
 import dev.hypercluster.common.machine.datacenter.IvInferenceHatchMachine;
+import dev.hypercluster.common.machine.datacenter.KvCacheRating;
 import dev.hypercluster.common.machine.datacenter.ShutdownDiagnosis;
 import dev.hypercluster.common.machine.datacenter.VramConsumer;
 import dev.hypercluster.common.machine.datacenter.VramLedger;
@@ -410,6 +412,38 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
                 DatacenterHardwareHatchMachine.installedStack(hardwareInventory(), 0));
     }
 
+    /**
+     * 0.6.8 · the deployed weights themselves: the inference plans read the persisted quality
+     * flags (GRPO reinforcement, balanced mix, overfit, watermark) straight off this stack.
+     */
+    public ItemStack deployedModuleStack() {
+        return DatacenterHardwareHatchMachine.installedStack(hardwareInventory(), 0).copy();
+    }
+
+    /** 0.6.8 · the highest GRPO reinforcement level currently deployed on this router. */
+    public int deployedGrpoLevel() {
+        return OpenWeightModuleItem.grpo(
+                DatacenterHardwareHatchMachine.installedStack(hardwareInventory(), 0));
+    }
+
+    /** 0.6.8 · true when the deployed weights carry the provider watermark (quality down). */
+    public boolean deployedWatermarked() {
+        return OpenWeightModuleItem.isWatermarked(
+                DatacenterHardwareHatchMachine.installedStack(hardwareInventory(), 0));
+    }
+
+    /** 0.6.8 · the overfit level of the deployed weights ({@code 0} for a clean deployment). */
+    public int deployedOverfitLevel() {
+        return OpenWeightModuleItem.overfit(
+                DatacenterHardwareHatchMachine.installedStack(hardwareInventory(), 0));
+    }
+
+    /** 0.6.8 · true when the deployed weights carry the balanced domain-mix bonus. */
+    public boolean deployedBalanced() {
+        return OpenWeightModuleItem.isBalanced(
+                DatacenterHardwareHatchMachine.installedStack(hardwareInventory(), 0));
+    }
+
     ///////////////////////////////////////////////////////////////////////////////////////////////
     // Cluster pool //
     ///////////////////////////////////////////////////////////////////////////////////////////////
@@ -632,9 +666,13 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         // 0.6.5 cold start: VRAM and compute both fit but the weights are not resident yet.
         // The load runs on a progress bar sized by the model's VRAM volume; until it completes
         // the model is not resident and no inference is served (isInferenceOnline == false).
+        // 0.6.8: compressed KV Cache in the fluid hatches doubles as the cold-start reserve —
+        // every mB the loading model drinks advances one extra tick (持续推理吞吐).
         if (loadedModelId.isEmpty()) {
             if (loadProgressTicks < loadTotalTicks(model)) {
-                this.loadProgressTicks++;
+                int drank = drainCompressedKvCache(
+                        Math.min(loadTotalTicks(model) - loadProgressTicks - 1, COMPRESSED_DRAIN_BUDGET));
+                this.loadProgressTicks += KvCacheRating.loadTicksAdvanced(1, drank);
                 setState(State.LOADING);
                 return;
             }
@@ -654,6 +692,10 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
                 energy.removeEnergy(Math.min(leak, energy.getEnergyStored()));
             }
         }
+        // 0.6.8: a resident model serving long-context inference exhales hot KV Cache through
+        // the optional fluid export hatch. No hatch — the cache vents; a full hatch — the
+        // router holds. Old structures never notice either way.
+        exhaleKvCache();
     }
 
     /**
@@ -666,6 +708,93 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
             return MIN_LOAD_TICKS;
         }
         return Math.max(MIN_LOAD_TICKS, model.vramTerabytes() * 2);
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.8 · KV Cache thermal fluid: the exhaust of long-context inference //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /** Max compressed KV Cache mB a loading model drinks per tick (the cold-start budget). */
+    public static final int COMPRESSED_DRAIN_BUDGET = 4;
+
+    /** Lifetime hot KV Cache the router has pushed into its export hatch (display). */
+    @Persisted
+    @DescSynced
+    protected long kvCacheExhaledMb = 0;
+
+    /** Lifetime hot KV Cache (mB) this router has pushed into an export hatch. */
+    public long getKvCacheExhaledMb() {
+        return kvCacheExhaledMb;
+    }
+
+    /**
+     * The hot KV Cache one resident tick produces: {@link KvCacheRating#BASE_MB_PER_TICK} mB/t,
+     * doubled while DeepThink is charged (long context keeps twice the attention state).
+     */
+    public int kvCacheProductionMbPerTick() {
+        return KvCacheRating.productionMbPerTick(deepThink);
+    }
+
+    /**
+     * Pushes this tick's hot KV Cache production into the first fluid <b>export</b> hatch of the
+     * structure. Without one the production vents (排空 — old structures stay untouched); with a
+     * full hatch the router simply holds (nothing throttles, nothing breaks).
+     */
+    protected void exhaleKvCache() {
+        int produced = kvCacheProductionMbPerTick();
+        for (var part : getParts()) {
+            if (!(part instanceof com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine hatch)) {
+                continue;
+            }
+            // Direction lives in the part definition's registry id (GTCEu has no public IO getter
+            // on the hatch itself): GTCEu 7.4 names its fluid hatches <tier>_output_hatch /
+            // <tier>_input_hatch, so only an output hatch may receive the exhaust.
+            String path = hatch.getDefinition().getId().getPath();
+            if (!path.endsWith("output_hatch")) {
+                continue;
+            }
+            var fluid = HyperClusterFluids.KV_CACHE_THERMAL.getFluid(produced);
+            // fillInternal: the machine-side insert. An export hatch's capability-level fill()
+            // is IO-gated against outside producers — exactly the same contract as the input
+            // hatches' drainInternal in the pretraining cluster.
+            int filled = hatch.tank.fillInternal(fluid,
+                    net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+            if (filled > 0) {
+                this.kvCacheExhaledMb += filled;
+                return;
+            }
+        }
+    }
+
+    /**
+     * Drinks up to {@code budget} mB of compressed KV Cache from the fluid hatches (the
+     * cold-start reserve). Only stacks of the compressed fluid are touched.
+     */
+    protected int drainCompressedKvCache(int budget) {
+        if (budget <= 0) {
+            return 0;
+        }
+        for (var part : getParts()) {
+            if (!(part instanceof com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine hatch)) {
+                continue;
+            }
+            for (int slot = 0; slot < hatch.tank.getTanks(); slot++) {
+                var fluid = hatch.tank.getFluidInTank(slot);
+                if (fluid.isEmpty() ||
+                        !KvCacheRating.isCompressedKvCache(
+                                fluid.getFluid().builtInRegistryHolder().key().location().toString())) {
+                    continue;
+                }
+                int want = Math.min(budget, fluid.getAmount());
+                var drained = hatch.tank.drainInternal(
+                        new net.minecraftforge.fluids.FluidStack(fluid.getFluid(), want),
+                        net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+                if (!drained.isEmpty()) {
+                    return drained.getAmount();
+                }
+            }
+        }
+        return 0;
     }
 
     /** Takes the model out of memory (kept on disk: the weights item stays in its slot). */
@@ -815,6 +944,13 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
                             Component.literal(String.valueOf(lastCwu)).withStyle(ChatFormatting.AQUA),
                             Component.literal(String.valueOf(poolCwu())).withStyle(ChatFormatting.AQUA))
                             .withStyle(ChatFormatting.GRAY));
+                    // 0.6.8: the KV Cache exhaust — what the resident model breathed out.
+                    lines.add(Component.translatable(uiKey + "kv",
+                            Component.literal(String.valueOf(kvCacheProductionMbPerTick()))
+                                    .withStyle(ChatFormatting.AQUA),
+                            Component.literal(String.valueOf(kvCacheExhaledMb))
+                                    .withStyle(ChatFormatting.AQUA))
+                            .withStyle(ChatFormatting.GRAY));
                     // 0.6.6: which cards actually ride on this model, and what the red team made of it.
                     if (!installedLoraCards().isEmpty()) {
                         lines.add(Component.translatable(uiKey + "lora",
@@ -828,6 +964,25 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
                                 Component.translatable(OpenWeightModuleItem.certKey(cert))
                                         .withStyle(OpenWeightModuleItem.certColor(cert)))
                                 .withStyle(ChatFormatting.GRAY));
+                        // 0.6.8 · the weight-quality flags of the resident deployment.
+                        if (deployedWatermarked()) {
+                            // 告警: the provider's watermark is inside the weights.
+                            lines.add(Component.translatable(uiKey + "watermark")
+                                    .withStyle(ChatFormatting.RED));
+                        }
+                        if (deployedOverfitLevel() > 0) {
+                            lines.add(Component.translatable(uiKey + "overfit",
+                                    String.valueOf(deployedOverfitLevel())).withStyle(ChatFormatting.RED));
+                        }
+                        if (deployedBalanced()) {
+                            lines.add(Component.translatable(uiKey + "balanced")
+                                    .withStyle(ChatFormatting.GREEN));
+                        }
+                        if (deployedGrpoLevel() > 0) {
+                            lines.add(Component.translatable(uiKey + "grpo",
+                                    String.valueOf(deployedGrpoLevel()))
+                                    .withStyle(ChatFormatting.LIGHT_PURPLE));
+                        }
                     }
                     if (backdoorEUt() > 0) {
                         lines.add(Component.translatable(uiKey + "backdoor", backdoorEUt())

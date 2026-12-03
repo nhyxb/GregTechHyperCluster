@@ -18,11 +18,32 @@ import dev.hypercluster.common.machine.logic.ScrubbingRecipeLogic;
  * <p>
  * 0.6.6: the tower runs on {@link ScrubbingRecipeLogic}, which occasionally mixes poisoned samples
  * into the high-purity dataset a batch exports (低概率混入中毒样本).
+ *
+ * <p>
+ * 0.6.8: the tower also runs the watermark wash ({@code wash_watermark}) for distilled synthetic
+ * data, and carries the pending batch's training domain across the recipe: the watermarked input
+ * is gone by the time the scrubbed twin is exported, so the domain is captured at input
+ * settlement and persisted (a save mid-wash keeps the stamp).
  */
 public class DataScrubbingTowerMachine extends WorkableElectricMultiblockMachine {
 
+    /** 0.6.8 · the training domain id the running {@code wash_watermark} batch will stamp. */
+    @com.lowdragmc.lowdraglib.syncdata.annotation.Persisted
+    protected String pendingWashDomain = "";
+
     public DataScrubbingTowerMachine(IMachineBlockEntity holder, Object... args) {
         super(holder, args);
+    }
+
+    /** The domain id the pending (or running) wash batch stamps onto its distilled output. */
+    public String getPendingWashDomain() {
+        return pendingWashDomain;
+    }
+
+    /** Stamps (or clears, with {@code null}) the pending wash batch's training domain. */
+    public void setPendingWashDomain(@javax.annotation.Nullable dev.hypercluster.common.data.TelemetryDomain domain) {
+        this.pendingWashDomain = domain == null ? "" : domain.id();
+        markDirty();
     }
 
     @Override

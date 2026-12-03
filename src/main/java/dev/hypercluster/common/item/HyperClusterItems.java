@@ -117,6 +117,14 @@ public final class HyperClusterItems {
             "Jailbreak Fragment",
             "A rare fragment of raw reasoning pried loose from a closed-source model. Worth a fortune at a satellite station.");
 
+    // 0.6.8 — closed-source distillation: watermarked synthetic data and the scrubbed variant.
+    public static final ItemEntry<SyntheticDatasetItem> WATERMARKED_SYNTHETIC_DATASET = registerSynthetic(
+            "watermarked_synthetic_dataset", "Watermarked Synthetic Dataset",
+            "Synthetic data distilled out of a closed-source model. The provider's watermark is still in it — scrub it in a data tower before pretraining, or the weights come out contaminated.");
+    public static final ItemEntry<SyntheticDatasetItem> DISTILLED_SYNTHETIC_DATASET = registerSynthetic(
+            "distilled_synthetic_dataset", "Distilled Synthetic Dataset",
+            "Distilled synthetic data with the watermark scrubbed off. Feeds the tensor pretraining cluster at double speed, no quality loss.");
+
     // 0.3 — IV self-built compute: air-cooled datacenter chain.
     public static final ItemEntry<TooltipItem> IV_COMPUTE_BLADE = register("iv_compute_blade",
             "IV Compute Blade", "Hot-swappable IV air-cooled compute blade. Each grants 6 CWU/t in a compute rack.");
@@ -143,11 +151,17 @@ public final class HyperClusterItems {
     public static final ItemEntry<OpenWeightModuleItem> OPEN_WEIGHT_MODULE = registerModule(
             "open_weight_module", "Open-Weight Module",
             "item.hypercluster.open_weight_module.tooltip",
-            "A trained open-weight model checkpoint. Its NBT records the domain, precision, training version, model identity, quantisation level and red-team certification.",
+            "A trained open-weight model checkpoint. Its NBT records the domain, precision, training version, model identity, quantisation level, red-team certification, GRPO reinforcement and weight-quality flags.",
             "item.hypercluster.open_weight_module.summary", "%s · %s · v%s",
             "item.hypercluster.open_weight_module.model", "Model: %s",
             "item.hypercluster.open_weight_module.quant", "Quantised: %s (half the VRAM per step, irreversible)",
-            "item.hypercluster.open_weight_module.cert", "Red-team certification: %s");
+            "item.hypercluster.open_weight_module.cert", "Red-team certification: %s",
+            "item.hypercluster.open_weight_module.grpo", "GRPO self-play: level %s",
+            "item.hypercluster.open_weight_module.balanced", "Balanced domain mix: stronger deployed by-product bonus.",
+            "item.hypercluster.open_weight_module.overfit",
+            "Overfit (level %s): fed a single domain too long — weaker deployed bonus.",
+            "item.hypercluster.open_weight_module.watermark",
+            "Provider watermark in the weights: weaker deployed bonus, alert on deployment.");
 
     // 0.6.1 — TB-scale cluster memory and the uncensored-model patch card.
     public static final ItemEntry<TooltipItem> IV_HBM_MODULE = register("iv_hbm_module",
@@ -195,6 +209,18 @@ public final class HyperClusterItems {
         HyperCluster.REGISTRATE.addRawLang("hypercluster.cert.c", "Grade C");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.cert.b", "Grade B");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.cert.a", "Grade A");
+        // 0.6.8 — the synthetic distillation data and the module weight-quality flags.
+        HyperCluster.REGISTRATE.addRawLang("item.hypercluster.synthetic_dataset.domain", "Distilled for: %s");
+        HyperCluster.REGISTRATE.addRawLang("item.hypercluster.synthetic_dataset.watermarked",
+                "Provider watermark inside — pretraining on this contaminates the weights.");
+        HyperCluster.REGISTRATE.addRawLang("item.hypercluster.synthetic_dataset.distilled",
+                "Watermark scrubbed: pretrains at double speed, quality untouched.");
+    }
+
+    /** 0.6.8 — a synthetic distillation dataset: same registration, NBT-aware item class. */
+    private static ItemEntry<SyntheticDatasetItem> registerSynthetic(String name, String englishName,
+                                                                     String englishTooltip) {
+        return registerItem(name, SyntheticDatasetItem::new, englishName, englishTooltip);
     }
 
     private static ItemEntry<TooltipItem> register(String name, String englishName, String englishTooltip) {

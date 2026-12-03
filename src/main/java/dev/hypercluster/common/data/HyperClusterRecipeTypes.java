@@ -46,6 +46,8 @@ public final class HyperClusterRecipeTypes {
     public static GTRecipeType LORA_ENGRAVING_RECIPES;
     public static GTRecipeType RED_TEAM_TESTING_RECIPES;
     public static GTRecipeType TENSOR_TRAINING_RECIPES;
+    /** 0.6.8 — the context compressor: hot KV Cache + CWU + LuV power → compressed KV Cache. */
+    public static GTRecipeType CONTEXT_COMPRESSION_RECIPES;
 
     private HyperClusterRecipeTypes() {}
 
@@ -153,6 +155,18 @@ public final class HyperClusterRecipeTypes {
                 .setProgressBar(GuiTextures.PROGRESS_BAR_ARROW_MULTIPLE, LEFT_TO_RIGHT)
                 // 0.6.3: the long annealing hum of a pretraining run.
                 .setSound(HyperClusterSounds.PRETRAINING_CLUSTER);
+
+        // 0.6.8 — context compression: hot KV Cache back into dense compressed KV Cache.
+        // A true recipe machine (CWU tick inputs ride the computation reception hatch, exactly
+        // GTCEu's research station contract), so the compressor's economics are EMI-visible.
+        CONTEXT_COMPRESSION_RECIPES = register("context_compression", "multiblock")
+                .setMaxIOSize(1, 1, 1, 1)
+                .setEUIO(IO.IN)
+                .prepareBuilder(builder -> builder.EUt(GTValues.V[GTValues.LuV]).duration(100))
+                .setSlotOverlay(false, false, true, GuiTextures.MOLECULAR_OVERLAY_1)
+                .setSlotOverlay(true, false, true, GuiTextures.MOLECULAR_OVERLAY_3)
+                .setProgressBar(GuiTextures.PROGRESS_BAR_COMPRESS, LEFT_TO_RIGHT)
+                .setSound(com.gregtechceu.gtceu.common.data.GTSoundEntries.COMPRESSOR);
 
         GTRegistries.RECIPE_TYPES.freeze();
         GTRegistries.RECIPE_CATEGORIES.freeze();
