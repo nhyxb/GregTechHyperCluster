@@ -1,0 +1,22 @@
+{
+  "name": "GRPO Self-Play & the Domain Mix",
+  "category": "hypercluster:05_luv_training",
+  "icon": "hypercluster:open_weight_module",
+  "sortnum": 4,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Besides datasets, the pretraining cluster's import bus accepts an $(item)Open-Weight Module$() to start a $(bold)GRPO self-play$() post-training round: the cluster plays the model against itself, spending exactly the hard budgets a training run does — LuV power, CWU/t, coolant and a real VRAM reservation. Each finished round permanently stamps one reinforcement level into the module's NBT, up to $(bold)level 3$()."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "What Reinforcement Buys",
+      "text": "A deployed reinforced model raises the industrial inference bonus $(bold)ceiling$(): +25% by-product chance and +4% EU/t discount per level. At the level-3 cap a deployment can reach +75% by-product chance and a 60% discount. Feeding an already-capped module back is refused with $(bold)GRPO_CAPPED$() — no compute wasted."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Anti-Overfitting: the Domain Mix",
+      "text": "The cluster records the domain of its last 8 dataset runs: $(li)feeding a single domain 3+ times in a row stamps an $(bold)overfit$() penalty on the exported weights (up to level 2, -25% by-product chance per level when deployed); $(li)a window that has seen $(bold)all four domains$() clears the penalty and stamps the $(bold)balanced bonus$(): +25% by-product chance when deployed. Balanced mixing is free quality; overfitting is an avoidable cost."
+    }
+  ]
+}

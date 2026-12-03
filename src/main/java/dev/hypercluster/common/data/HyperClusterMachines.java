@@ -35,6 +35,7 @@ import dev.hypercluster.common.machine.TelemetryOreWasherMachine;
 import dev.hypercluster.common.machine.cloud.ApiSatelliteStationMachine;
 import dev.hypercluster.common.machine.cloud.LocalFallbackGatewayMachine;
 import dev.hypercluster.common.machine.datacenter.AirCooledComputeRackMachine;
+import dev.hypercluster.common.machine.datacenter.ContextCompressorMachine;
 import dev.hypercluster.common.machine.datacenter.DatacenterHardwareHatchMachine;
 import dev.hypercluster.common.machine.datacenter.IvInferenceHatchMachine;
 import dev.hypercluster.common.machine.datacenter.LiquidCooledComputeRackMachine;
@@ -93,6 +94,8 @@ public final class HyperClusterMachines {
     public static MachineDefinition CLOUD_OFFLOAD_NODE;
     // 0.6.1 — machine-room topology completion + TB memory + model deployment.
     public static MultiblockMachineDefinition VRAM_STORAGE_RACK;
+    // 0.6.8 — the context compressor: hot KV Cache back into dense compressed KV Cache (LuV).
+    public static MultiblockMachineDefinition CONTEXT_COMPRESSOR;
     public static MultiblockMachineDefinition OPTICAL_FABRIC_SWITCH;
     public static MultiblockMachineDefinition MOE_ROUTER_RACK;
     public static MachineDefinition DATACENTER_HARDWARE_HATCH;
@@ -336,6 +339,25 @@ public final class HyperClusterMachines {
                 "Low power: the active round is paused.");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.status.paused",
                 "Paused (soft mallet).");
+        // 0.6.8 — distillation mode, the credential rack and the model-extraction watch.
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.distill.off",
+                "Distill: OFF");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.distill.on",
+                "Distill: ON");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.distill.tooltip",
+                "Distillation mode: spend more Tokens asking the closed-source model for watermarked synthetic data (one clean dataset per round). Rapid rounds raise suspicion — at the limit the provider trips a 403 account ban. Ordinary cloud rounds wash suspicion off; several bound cards rotate automatically.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.active_credential",
+                "Credential #%s active");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.active_credential.tooltip",
+                "The bound card whose account this station operates on. Banned or suspicious accounts are rotated away from automatically while cleaner cards are inserted.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.suspicion",
+                "Extraction suspicion: %s / %s (streak %s)");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.banned403",
+                "403 account ban: %s s left — the model-extraction watch caught this account.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.round.distill",
+                "Distilled round: %s Tokens | %s / %s ticks (%s left)");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.api_satellite_station.round.fallback_distill",
+                "Local distilled round (no watermark): %s / %s ticks (%s left)");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.cloud.model.omni_flash", "OmniFlash-72B");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.cloud.model.legacy_llama", "LegacyLlama-8B");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.local_fallback_gateway.tooltip",
@@ -804,6 +826,18 @@ public final class HyperClusterMachines {
                 "Run stopped: power or cooling lost. Progress rolled back to the last checkpoint.");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.state.paused",
                 "Paused (soft mallet).");
+        // 0.6.8 — the domain-mix window, GRPO self-play and synthetic feedstock lines.
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.domains",
+                "Domain window: %s distinct · head streak %s");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.grpo",
+                "GRPO self-play rounds completed: %s");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.feed.synthetic",
+                "Feeding distilled synthetic data: runs at double speed, weights stay clean.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.tensor_pretraining_cluster.feed.watermarked",
+                "Feeding WATERMARKED synthetic data: double speed, but the weights come out contaminated!");
+        HyperCluster.REGISTRATE.addRawLang(
+                "hypercluster.machine.tensor_pretraining_cluster.state.grpo_capped",
+                "GRPO cap reached: this module is already fully self-played (level 3).");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.training.domain.mining", "Mining");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.training.domain.chemical", "Chemical");
 
@@ -975,6 +1009,49 @@ public final class HyperClusterMachines {
                 .modelProperty(GTMachineModelProperties.RECIPE_LOGIC_STATUS, RecipeLogic.Status.IDLE)
                 .workableTieredHullModel(HyperCluster.id("block/machines/cloud_offload_node"))
                 .register();
+
+        // ---- Context compressor: 3×3×3 compact LuV squeeze box ----
+        // 3 wide (x) × 3 deep (z) × 3 tall (y); controller front-centre, second layer.
+        // A plain recipe machine: hot KV Cache in, compressed KV Cache out, CWU/t through the
+        // computation reception hatch, exactly GTCEu's research-station contract.
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.context_compression", "Context Compression");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.context_compressor.tooltip",
+                "Context compressor (LuV): squeezes hot KV Cache thermal fluid from a busy MoE router back into compressed KV Cache — premium cold-plate fill for the racks, and the router's fast cold-start reserve. Drinks CWU/t and LuV power.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.context_compressor.working", "Compressing");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.context_compressor.ratio",
+                "Compression ratio: %s mB hot fluid → %s mB compressed");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.context_compressor.cwu",
+                "Compression compute cost: %s CWU/t");
+        CONTEXT_COMPRESSOR = HyperCluster.REGISTRATE
+                .multiblock("context_compressor", ContextCompressorMachine::new)
+                .langValue("Context Compressor")
+                .rotationState(RotationState.NON_Y_AXIS)
+                .recipeType(HyperClusterRecipeTypes.CONTEXT_COMPRESSION_RECIPES)
+                .recipeModifier(GTRecipeModifiers.OC_NON_PERFECT)
+                .appearanceBlock(GTBlocks.MACHINE_CASING_LuV)
+                .pattern(definition -> FactoryBlockPattern.start(RIGHT, BACK, UP)
+                        .aisle("CCC", "CCC", "CCC")
+                        .aisle("CSC", "CCC", "CCC")
+                        .aisle("CCC", "CCC", "CCC")
+                        .where('S', Predicates.controller(Predicates.blocks(definition.getBlock())))
+                        .where('C', Predicates.blocks(GTBlocks.MACHINE_CASING_LuV.get())
+                                .or(Predicates.abilities(PartAbility.INPUT_ENERGY)
+                                        .setMinGlobalLimited(1).setMaxGlobalLimited(2))
+                                .or(Predicates.abilities(PartAbility.IMPORT_FLUIDS)
+                                        .setMinGlobalLimited(1).setMaxGlobalLimited(2))
+                                .or(Predicates.abilities(PartAbility.EXPORT_FLUIDS)
+                                        .setMinGlobalLimited(1).setMaxGlobalLimited(1))
+                                // The CWU/t the squeeze drinks rides the reception hatch.
+                                .or(Predicates.abilities(PartAbility.COMPUTATION_DATA_RECEPTION)
+                                        .setMinGlobalLimited(1).setMaxGlobalLimited(1))
+                                .or(Predicates.autoAbilities(true, false, false)))
+                        .where('#', Predicates.air())
+                        .build())
+                .allowExtendedFacing(false)
+                .workableCasingModel(new ResourceLocation("gtceu",
+                        "block/casings/voltage/luv/side"),
+                        HyperCluster.id("block/machines/context_compressor"))
+                .register();
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
@@ -1074,6 +1151,17 @@ public final class HyperClusterMachines {
                 "Paused (soft mallet).");
         HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.state.maintenance",
                 "Maintenance problems unfixed.");
+        // 0.6.8 — the KV Cache exhaust and the deployed weights' quality flags.
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.kv",
+                "KV Cache exhaust: %s mB/t (lifetime %s mB)");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.watermark",
+                "ALERT: provider watermark in the deployed weights — weaker by-product bonus.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.overfit",
+                "Overfit level %s: weaker by-product bonus.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.balanced",
+                "Balanced domain mix: stronger by-product bonus.");
+        HyperCluster.REGISTRATE.addRawLang("hypercluster.machine.moe_router_rack.grpo",
+                "GRPO self-play level %s: higher by-product chance and EU/t discount.");
 
         // ---- model catalog display names ----
         HyperCluster.REGISTRATE.addRawLang("hypercluster.model.qwen_9187_pro_max_ultra",
@@ -1191,6 +1279,13 @@ public final class HyperClusterMachines {
                                         .setMinGlobalLimited(0).setMaxGlobalLimited(1))
                                 .or(Predicates.abilities(PartAbility.COMPUTATION_DATA_TRANSMISSION)
                                         .setMaxGlobalLimited(1))
+                                // 0.6.8: optional fluid hatches — the KV Cache exhaust export and
+                                // the compressed-KV cold-start reserve import. Min 0 keeps every
+                                // pre-0.6.8 structure forming unchanged.
+                                .or(Predicates.abilities(PartAbility.EXPORT_FLUIDS)
+                                        .setMinGlobalLimited(0).setMaxGlobalLimited(1))
+                                .or(Predicates.abilities(PartAbility.IMPORT_FLUIDS)
+                                        .setMinGlobalLimited(0).setMaxGlobalLimited(1))
                                 .or(Predicates.autoAbilities(true, false, false)))
                         .where('G', Predicates.blocks(GTBlocks.CLEANROOM_GLASS.get()))
                         .where('R', Predicates.blocks(GTBlocks.ADVANCED_COMPUTER_CASING.get()))
@@ -1272,6 +1367,7 @@ public final class HyperClusterMachines {
                 LIQUID_COOLED_COMPUTE_RACK, UPS_POWER_ARRAY, TENSOR_PRETRAINING_CLUSTER,
                 CLOUD_OFFLOAD_NODE,
                 VRAM_STORAGE_RACK, OPTICAL_FABRIC_SWITCH, MOE_ROUTER_RACK, DATACENTER_HARDWARE_HATCH,
+                CONTEXT_COMPRESSOR,
                 EV_TELEMETRY_ARC_FURNACE, EV_TELEMETRY_ASSEMBLER, IV_TELEMETRY_CIRCUIT_ASSEMBLER,
                 IV_TELEMETRY_LASER_ENGRAVER }) {
             for (com.gregtechceu.gtceu.client.model.machine.MachineRenderState renderState : machine

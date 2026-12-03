@@ -50,6 +50,15 @@ public final class IndustrialInference {
      */
     public static final int BACKDOOR_DISCOUNT = 10;
 
+    /** 0.6.8 — by-product chance (percentage points) the balanced domain-mix bonus adds. */
+    public static final int BALANCED_CHANCE_BONUS = 25;
+
+    /** 0.6.8 — by-product chance (percentage points) one overfit level cuts off the plan. */
+    public static final int OVERFIT_CHANCE_PENALTY = 25;
+
+    /** 0.6.8 — by-product chance (percentage points) a provider watermark cuts off the plan. */
+    public static final int WATERMARK_CHANCE_PENALTY = 50;
+
     private IndustrialInference() {}
 
     /**
@@ -154,6 +163,40 @@ public final class IndustrialInference {
             // power draw is repaired by the model, and the model adds its own by-product quality.
             discount = Math.max(discount, 25);
             chance = Math.max(chance, cloudChance(cloudModel));
+        }
+        // 0.6.8 · the deployed weights' persisted quality flags raise (or sink) the bonus
+        // ceiling: GRPO self-play levels lift both the by-product chance and the EU/t discount,
+        // the balanced domain mix adds chance on top, an overfit streak or a provider watermark
+        // cuts the chance back down. Only resident routers contribute.
+        int grpo = 0;
+        int overfit = 0;
+        boolean balanced = false;
+        boolean watermark = false;
+        for (MoeRouterRackMachine router : routers) {
+            if (!router.isInferenceOnline()) {
+                continue;
+            }
+            grpo = Math.max(grpo, router.deployedGrpoLevel());
+            overfit = Math.max(overfit, router.deployedOverfitLevel());
+            balanced |= router.deployedBalanced();
+            watermark |= router.deployedWatermarked();
+        }
+        if (grpo > 0) {
+            chance += dev.hypercluster.common.machine.training.GrpoPlan.chanceBonus(grpo);
+            discount = Math.min(dev.hypercluster.common.machine.training.GrpoPlan.MAX_DISCOUNT,
+                    discount + dev.hypercluster.common.machine.training.GrpoPlan.discountBonus(grpo));
+        }
+        if (balanced) {
+            chance += BALANCED_CHANCE_BONUS;
+        }
+        int penalty = overfit * OVERFIT_CHANCE_PENALTY + (watermark ? WATERMARK_CHANCE_PENALTY : 0);
+        if (penalty > 0) {
+            chance -= penalty;
+        }
+        if (chance > 0) {
+            chance = Math.min(chance, FORCE_CHANCE - 1);
+        } else {
+            chance = 0;
         }
         if (deepThink) {
             chance = FORCE_CHANCE;

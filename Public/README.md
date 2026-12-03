@@ -1,16 +1,16 @@
-# GregTech HyperCluster 0.1 – 0.6.6 贴图与 Aseprite 源文件清单
+# GregTech HyperCluster 0.1 – 0.6.8 贴图与 Aseprite 源文件清单
 
-本目录存放 **0.1（HV 首发闭环）**、**0.2（EV 数据工坊）**、**0.2.1（EV 数据工坊扩展）**、**0.3（IV 自建算力 / 智算机房 Tier I–II）**、**0.4（IV 闭源云 / API 卫星地面站与 Token 计费）**、**0.6.0（LuV 智算与训练）**、**0.6.1（机房拓扑补完与模型注册表）**、**0.6.6（四领域遥测、合并 LoRA、红队扩展与遥测单方块机）** 及**通用科技手册**的全部 **92 张基础/运行态贴图**（含 **17 组**竖排多帧动画精灵表及配套 `.png.mcmeta`：13 组多方块主控 + 4 组 0.6.6 遥测单方块机）、**9 张 `32×32` RGBA LDLib 2×2 CTM 衔接图集**（合计 **101 张贴图**）与对应的 **79 个主/CTM 分层 `.aseprite` 源文件**（70 个主资产 + 9 个 `32×32` CTM；另含 1 个 `96×96` 发光大屏源 `whale_maid_screen_96.aseprite`，合计 80 个 `.aseprite`），供工程拷贝进 `src/main/resources/assets/hypercluster/textures/`。
+本目录存放 **0.1（HV 首发闭环）**、**0.2（EV 数据工坊）**、**0.2.1（EV 数据工坊扩展）**、**0.3（IV 自建算力 / 智算机房 Tier I–II）**、**0.4（IV 闭源云 / API 卫星地面站与 Token 计费）**、**0.6.0（LuV 智算与训练）**、**0.6.1（机房拓扑补完与模型注册表）**、**0.6.6（四领域遥测、合并 LoRA、红队扩展与遥测单方块机）**、**0.6.7（鲸娘大屏帧动画）**、**0.6.8（闭源蒸馏、GRPO 与 KV Cache：合成数据集 2 物品 + 上下文压缩机主控）** 及**通用科技手册**的全部 **96 张基础/运行态贴图**（含 **18 组**竖排多帧动画精灵表及配套 `.png.mcmeta`：13 组多方块主控 + 4 组 0.6.6 遥测单方块机 + 1 组 0.6.8 上下文压缩机，另含 1 张 `96×96` 发光大屏帧动画 `whale_maid_screen_96.png`）、**9 张 `32×32` RGBA LDLib 2×2 CTM 衔接图集**（合计 **106 张贴图**）与对应的 **79 个主/CTM 分层 `.aseprite` 源文件**（70 个主资产 + 9 个 `32×32` CTM；另含 1 个 `96×96` 发光大屏源 `whale_maid_screen_96.aseprite`，合计 80 个 `.aseprite`）。**0.6.8 新增的 4 张贴图为既有 CC0 资产的色相重着色**（Alpha 轮廓逐像素复用源文件，无新增 `.aseprite` 源，见第 10 节），供工程拷贝进 `src/main/resources/assets/hypercluster/textures/`。
 
-- 基础贴图全量总览（37 件物品 `4x / 2x / 1x` 槽位对比 + 0.1–0.6.6 全部机器叠加 HV 橙金 / EV 钛紫 / IV 蓝 / LuV 淡品红紫粉机壳对比 + 架空地板/机柜冷热面 + 0.4 卫星站钢架/反射面板/馈源 + 0.6.0 LuV 液冷机柜/UPS 电池柜 + 0.6.1 显存墙/光交换背板/HBM 显存条/越狱卡 + 0.6.6 冶金/装配/合并 LoRA/闭源线索/越狱碎片与 4 台遥测单方块机 + 物品栏轮廓对比）见 [contact_sheet.png](textures/previews/contact_sheet.png)。
+- 基础贴图全量总览（39 件物品 `4x / 2x / 1x` 槽位对比 + 0.1–0.6.6 全部机器叠加 HV 橙金 / EV 钛紫 / IV 蓝 / LuV 淡品红紫粉机壳对比 + 架空地板/机柜冷热面 + 0.4 卫星站钢架/反射面板/馈源 + 0.6.0 LuV 液冷机柜/UPS 电池柜 + 0.6.1 显存墙/光交换背板/HBM 显存条/越狱卡 + 0.6.6 冶金/装配/合并 LoRA/闭源线索/越狱碎片与 4 台遥测单方块机 + 物品栏轮廓对比）见 [contact_sheet.png](textures/previews/contact_sheet.png)。注：0.6.7 鲸娘大屏与 0.6.8 新增资产尚未合入该预览表。
 - 9 个结构方块的 **LDLib 2×2 CTM 衔接图集与 3×3 / T 型 / L 型 / 多方块立面实测拼接预览**见 [ctm_preview.png](textures/previews/ctm_preview.png)。
-- 13 台多方块主控 + 4 台 0.6.6 遥测单方块机（共 17 组）的 **运行态多帧动画逐帧展开与无缝循环检视表**见 [active_animations_sheet.png](textures/previews/active_animations_sheet.png)。
+- 13 台多方块主控 + 4 台 0.6.6 遥测单方块机（共 17 组）的 **运行态多帧动画逐帧展开与无缝循环检视表**见 [active_animations_sheet.png](textures/previews/active_animations_sheet.png)。注：0.6.8 上下文压缩机的第 18 组动画尚未合入该检视表。
 
 ---
 
 ## 交付清单
 
-### 一、物品贴图（37 张 `16×16 RGBA`）
+### 一、物品贴图（39 张 `16×16 RGBA`）
 
 | 阶段 | 中文名 | 导出贴图（`16×16 RGBA`） | 分层源文件（`.aseprite`） | 目标资源路径（`modid = hypercluster`） |
 | :---: | --- | --- | --- | --- |
@@ -51,6 +51,8 @@
 | 0.6.6 | 合并 LoRA 卡 | `textures/item/merged_lora_card.png` | `textures/source/merged_lora_card.aseprite` | `assets/hypercluster/textures/item/merged_lora_card.png` |
 | 0.6.6 | 闭源线索 | `textures/item/closed_source_clue.png` | `textures/source/closed_source_clue.aseprite` | `assets/hypercluster/textures/item/closed_source_clue.png` |
 | 0.6.6 | 越狱碎片 | `textures/item/jailbreak_fragment.png` | `textures/source/jailbreak_fragment.aseprite` | `assets/hypercluster/textures/item/jailbreak_fragment.png` |
+| 0.6.8 | 水印合成数据集 | `textures/item/watermarked_synthetic_dataset.png` | `textures/source/clean_dataset.aseprite`（色相重着色派生，无独立源） | `assets/hypercluster/textures/item/watermarked_synthetic_dataset.png` |
+| 0.6.8 | 蒸馏合成数据集 | `textures/item/distilled_synthetic_dataset.png` | `textures/source/clean_dataset.aseprite`（色相重着色派生，无独立源） | `assets/hypercluster/textures/item/distilled_synthetic_dataset.png` |
 
 ### 二、结构方块贴图（11 张 `16×16 RGBA` 全不透明：0.3 机房 4 张 + 0.4 卫星站 3 张 + 0.6.0 LuV 2 张 + 0.6.1 LuV 2 张）
 
@@ -68,7 +70,7 @@
 | 0.6.1 LuV | 42U 显存/权重机柜外壳 | `textures/block/datacenter/vram_rack_casing.png` | `textures/source/vram_rack_casing.aseprite` | `assets/hypercluster/textures/block/datacenter/vram_rack_casing.png` |
 | 0.6.1 LuV | 高速光交换机外壳 | `textures/block/datacenter/optical_switch_casing.png` | `textures/source/optical_switch_casing.aseprite` | `assets/hypercluster/textures/block/datacenter/optical_switch_casing.png` |
 
-### 三、机器与仓室正面透明贴图（44 张 RGBA，外围 2px 全透明；其中 13 台多方块主控 + 4 台 0.6.6 遥测单方块机运行态为竖排多帧动画 + `.png.mcmeta`）
+### 三、机器与仓室正面透明贴图（46 张 RGBA，外围 2px 全透明；其中 13 台多方块主控 + 4 台 0.6.6 遥测单方块机 + 1 台 0.6.8 上下文压缩机运行态为竖排多帧动画 + `.png.mcmeta`）
 
 | 阶段 | 机器 / 仓室与状态 | 导出贴图（含动画帧规） | 分层源文件（`.aseprite`） | 目标资源路径（`modid = hypercluster`） |
 | :---: | --- | --- | --- | --- |
@@ -116,6 +118,8 @@
 | 0.6.6 IV | IV 遥测电路组装机（运行动画） | `textures/block/machines/iv_telemetry_circuit_assembler/overlay_front_active.png`（`16×64` 4 帧 + `.mcmeta`） | `textures/source/iv_telemetry_circuit_assembler_front.aseprite`（`active` `2..5`） | `assets/hypercluster/textures/block/machines/iv_telemetry_circuit_assembler/overlay_front_active.png`（+ `.mcmeta`） |
 | 0.6.6 IV | IV 遥测激光蚀刻机（待机） | `textures/block/machines/iv_telemetry_laser_engraver/overlay_front.png` | `textures/source/iv_telemetry_laser_engraver_front.aseprite`（`idle`） | `assets/hypercluster/textures/block/machines/iv_telemetry_laser_engraver/overlay_front.png` |
 | 0.6.6 IV | IV 遥测激光蚀刻机（运行动画） | `textures/block/machines/iv_telemetry_laser_engraver/overlay_front_active.png`（`16×64` 4 帧 + `.mcmeta`） | `textures/source/iv_telemetry_laser_engraver_front.aseprite`（`active` `2..5`） | `assets/hypercluster/textures/block/machines/iv_telemetry_laser_engraver/overlay_front_active.png`（+ `.mcmeta`） |
+| 0.6.8 LuV | 上下文压缩机主控（待机） | `textures/block/machines/context_compressor/overlay_front.png` | `textures/source/tensor_pretraining_cluster_front.aseprite`（`idle` 色相重着色派生，无独立源） | `assets/hypercluster/textures/block/machines/context_compressor/overlay_front.png` |
+| 0.6.8 LuV | 上下文压缩机主控（运行动画） | `textures/block/machines/context_compressor/overlay_front_active.png`（`16×96` 6 帧 + `.mcmeta`） | `textures/source/tensor_pretraining_cluster_front.aseprite`（`active` `2..7` 色相重着色派生，无独立源） | `assets/hypercluster/textures/block/machines/context_compressor/overlay_front_active.png`（+ `.mcmeta`） |
 
 ### 四、LDLib 2×2 CTM 衔接图集（9 张 `32×32 RGBA` 全不透明）
 
@@ -195,7 +199,7 @@
   - `optical_switch_casing_ctm`（3 图层，13 色）：哑光深黑金属背板 + 4 行双孔光模块端口阵，交错点亮高密度青/琥珀光纤跳线光口，内部跨块无缝连接成连续光交换矩阵背板，外缘保留 2px 哑光黑金属框与标准凹角封口。
 - 接入工程时只需为对应的基础 `16×16` 贴图配置标准 `.png.mcmeta`（`{"ldlib": {"connection": "hypercluster:block/<dir>/<name>_ctm"}}`）即可与 LDLib 渲染管线原生联动；完整 3×3 / T 型 / L 型 / 条带 / 多方块立面效果见 [ctm_preview.png](textures/previews/ctm_preview.png)。
 
-### 6. 机器与主控运行态竖排多帧动画规范（17 组 `.png` + `.png.mcmeta`）
+### 6. 机器与主控运行态竖排多帧动画规范（18 组 `.png` + `.png.mcmeta`）
 13 台多方块主控及 4 台 0.6.6 遥测单方块机的运行态正面贴图均采用标准 Minecraft 竖排多帧动画精灵表（`16 × (16×N)` RGBA），所有帧均严格复用原机色板（≤16 色）、保持外围 2px 100% 透明且 Alpha 外轮廓与对应 `overlay_front.png` 逐像素一致；配套 `.aseprite` 源文件均包含 `idle`（第 1 帧，与 `overlay_front.png` 完全一致）与 `active`（第 `2..N+1` 帧，帧时长与 `frametime × 50ms` 同步）双标签，可通过 `aseprite -b --frame-tag active <src>.aseprite --sheet-type vertical --sheet <out>.png` 复现导出：
 - **`data_scrubbing_tower`（6 帧，`16×96`，`frametime = 2`，600ms 循环）**：中央 2px 宽青蓝数据流以 6 行周期逐帧向上无缝滚动冲洗，两侧 4 排格栅内沿同步反射数据波峰微光。
 - **`lora_engraving_chamber`（6 帧，`16×96`，`frametime = 2`，600ms 循环）**：青/金色聚焦激光束在晶圆载台上方按「中 → 右 → 右灼烧峰值 → 中高能脉冲 → 左 → 左灼烧峰值」往返扫描，透镜高光、焦斑火花与顶部双灯呼应闪烁。
@@ -214,7 +218,8 @@
 - **`ev_telemetry_assembler`（4 帧，`16×64`，`frametime = 3`，600ms 循环）**：龙门机械臂左右位移并下压点亮电蓝/青绿焊接火花，右侧遥测条同步脉动（16 色；4 图层：`bezel_frame` / `assembly_bay` / `gantry_and_work` / `telemetry_strip`）。
 - **`iv_telemetry_circuit_assembler`（4 帧，`16×64`，`frametime = 2`，400ms 循环）**：双对向微贴装机械臂交替下探并在中心会师焊出青白光斑，下方 PCB 焊盘与顶灯同步亮起（16 色；4 图层：`bezel_frame` / `clean_bay` / `arms_and_pcb` / `telemetry_strip`）。
 - **`iv_telemetry_laser_engraver`（4 帧，`16×64`，`frametime = 2`，400ms 循环）**：准直器射出竖直电蓝/青白激光束自左至中爆裂再到右扫过硅晶圆载台并留下一道刻蚀光迹，右侧遥测条同步脉动（16 色；4 图层：`bezel_frame` / `optical_chamber` / `optics_and_wafer` / `telemetry_strip`）。
-- 全部 17 组动画的逐帧展开与首尾衔接检视见 [active_animations_sheet.png](textures/previews/active_animations_sheet.png)。
+- **`context_compressor`（6 帧，`16×96`，`frametime = 2`，600ms 循环，0.6.8）**：整张精灵表（含 Alpha 外轮廓）复用 `tensor_pretraining_cluster` 的 6 帧运行态并整体色相重着色为靛青/紫蓝压缩循环调（PIL 派生，无独立 `.aseprite`），预览底板同族沿用 GTCEu LuV 机壳。
+- 全部 17 组动画的逐帧展开与首尾衔接检视见 [active_animations_sheet.png](textures/previews/active_animations_sheet.png)（0.6.8 第 18 组 `context_compressor` 尚未合入该检视表）。
 
 ### 7. 0.6.0 LuV 智算与训练资产说明（新增 2 物品 + 2 CTM 方块 + 4 主控）
 - **LuV 冷板液冷计算刀片（`luv_liquid_blade`）**：沿用 `iv_compute_blade.aseprite` 的 `14×10` T 型热插拔刀片外轮廓，左侧手柄灯升级为冰青液冷状态灯，上部替换为一整块高光亮银 CNC 冷板，下部与右前缘盘绕暖铜管箍与高对比冰青冷却液 L 形回路（14 色，5 图层：`blade_outline` / `blade_chassis` / `silver_cold_plate` / `cyan_copper_pipes` / `gold_fingers`）。
@@ -238,3 +243,9 @@
 - **闭源线索（`closed_source_clue`）**：`13×12` 右上斜切翻角黑盒机密档案板轮廓（黑曜石深紫暗体 + 高对比霓虹金/洋红警示切角与底条 + 发光霓虹青钥匙孔与脱敏密文短线），营造「从黑盒闭源模型中撬出的机密线索」高对比霓虹警示感（11 色，4 图层：`clue_outline` / `blackbox_dossier` / `neon_warning_trim` / `decrypted_eye_clue`）。
 - **越狱碎片（`jailbreak_fragment`）**：独立斜向锋锐断裂棱晶碎片廓形（主棱晶配合双微粒飞溅碎屑），深紫黑曜石晶面中贯穿白青/霓虹洋红/警示金闪电裂纹，与 `jailbreak_card` 及 `corrupted_noise` 在轮廓与材质上一眼区分（9 色，4 图层：`shard_outline` / `obsidian_crystal_body` / `neon_warning_fracture` / `floating_splinter`）。
 - **4 台遥测单方块正面覆盖（`ev_telemetry_arc_furnace` / `ev_telemetry_assembler` / `iv_telemetry_circuit_assembler` / `iv_telemetry_laser_engraver`）**：均保留外围 2px 100% 透明与一致冷钢左上光照，延续 `telemetry_ore_washer` 与 `telemetry_chemical_reactor` 建立的「左侧主机仓（`x=2..10`）+ 右侧双段遥测副条（`x=11..13`，上青色链路灯 + 下领域指示灯）」家族构图语言；每台配备 4 帧（`16×64`）运行态动画精灵表及 `.png.mcmeta`，预览分别叠加在 GTCEu EV 钛紫与 IV 钨钢蓝真实机壳上（见 [contact_sheet.png](textures/previews/contact_sheet.png) 与 [active_animations_sheet.png](textures/previews/active_animations_sheet.png)）。
+
+### 10. 0.6.8 闭源蒸馏、GRPO 与 KV Cache 资产说明（新增 2 物品 + 1 主控动画，均为既有资产色相重着色）
+
+- **水印合成数据集（`watermarked_synthetic_dataset`）与蒸馏合成数据集（`distilled_synthetic_dataset`）**：两者均严格复用 `clean_dataset.aseprite` 的 `12×12` 金框光盘盒 Alpha 轮廓（逐像素一致），仅做整体色相重着色——水印版偏**品红/紫罗兰水印织纹**（hue +70 并叠加深色斜纹水印条），蒸馏版为**亮青/天蓝高纯提纯调**（hue +150 并整体提亮），在 `1×` 物品栏与原版清洁数据集及高纯数据集一眼区分。派生过程为脚本化 PIL 色相变换，未新增独立 `.aseprite` 源文件。
+- **上下文压缩机主控（`context_compressor`）**：待机 `overlay_front.png` 与 6 帧运行态 `overlay_front_active.png`（`16×96`，`frametime = 2`，600ms 循环，含 `.png.mcmeta`）整张复用 `tensor_pretraining_cluster` 系列贴图的 Alpha 轮廓并重着色为靛青/紫蓝调（PIL 派生，无独立 `.aseprite`），预览底板沿用 GTCEu LuV 淡品红/紫粉机壳。
+- **0.6.8 资产均未合入既有预览表**：`contact_sheet.png`、`active_animations_sheet.png` 为手工合成预览，0.6.7 鲸娘大屏与 0.6.8 的 4 张新贴图暂未合入，后续如需可直接以本节路径重合成。

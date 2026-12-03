@@ -1,0 +1,17 @@
+{
+  "name": "Context Compressor",
+  "category": "hypercluster:06_topology",
+  "icon": "hypercluster:context_compressor",
+  "sortnum": 4,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "A busy MoE router serving long-context inference exhales $(item)KV Cache Thermal Fluid$() through an $(bold)optional fluid export hatch$() (8 mB/t, doubled while DeepThink is charged). Without the hatch the exhaust simply vents — existing structures keep working untouched; a full hatch just pauses the exhaust, it never throttles the model."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "The LuV Return Flow",
+      "text": "The $(item)Context Compressor$() (a compact 3×3×3 LuV multiblock) is a true recipe machine: 100 mB hot fluid + 16 CWU/t + LuV power → 25 mB of $(item)Compressed KV Cache$(). The compressed flow returns two ways: $(li)$(bold)power optimization$() — compressed KV Cache is the coldest cold-plate fill in the room (-30% cooling power, better than PCB coolant); $(li)$(bold)sustained inference throughput$() — with compressed KV Cache in the router's fluid import hatch, a loading model drinks up to 4 mB per tick and reloads twice as fast."
+    }
+  ]
+}

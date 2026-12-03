@@ -28,6 +28,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -436,6 +437,14 @@ public class DatacenterTests {
     @GameTest(template = "hc_field", batch = DATACENTER_BATCH, timeoutTicks = 100)
     public static void hardwareHatchOwnsAndDropsInstalledItems(GameTestHelper helper) {
         RackParts parts = placeRack(helper, 4, 1, 4);
+        // Arena hygiene: a physical test area is reused after its predecessor's blocks were
+        // cleaned, but ITEM ENTITIES are not part of that cleanup — a neighbouring batch's
+        // spilled hardware would otherwise bleed into the radius-2 entity asserts below.
+        for (var stray : helper.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                new AABB(helper.absolutePos(new BlockPos(0, 0, 0)),
+                        helper.absolutePos(new BlockPos(14, 11, 14))).inflate(1))) {
+            stray.discard();
+        }
         BlockPos hatchPos = new BlockPos(4, 2, 4);
         var hatchState = HyperClusterMachines.DATACENTER_HARDWARE_HATCH.getBlock().defaultBlockState();
         var controllerState = helper.getBlockState(parts.controllerPos());

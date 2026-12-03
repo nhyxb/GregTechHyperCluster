@@ -74,12 +74,19 @@ public final class CloudTokenLedger extends SavedData {
     public static final int TIER1_SLOTS = 1;
     public static final int TIER5_SLOTS = 5;
 
+    /** 0.6.8 — ticks the 403 distillation ban keeps an account offline (10 minutes). */
+    public static final long DISTILL_BAN_TICKS = 12_000L;
+
     /** Order lifecycle. HELD = pre-deducted, SETTLED = paid final, REFUNDED = released. */
     public enum OrderState {
         HELD,
         SETTLED,
         REFUNDED
     }
+
+    /** 0.6.8 — what tripped the running ban (shown in the station's status line). */
+    public static final String BAN_REASON_JAILBREAK = "jailbreak";
+    public static final String BAN_REASON_DISTILLATION = "distillation";
 
     /** Result of a hold attempt (唯一订单 ID 去重 + 余额不足拒绝). */
     public enum HoldResult {
@@ -144,6 +151,21 @@ public final class CloudTokenLedger extends SavedData {
      */
     private final Map<UUID, Long> bannedUntil = new HashMap<>();
 
+    /**
+     * 0.6.8 — why the current ban tripped: {@link #BAN_REASON_JAILBREAK} (429, red-team mining)
+     * or {@link #BAN_REASON_DISTILLATION} (403, model-extraction watch). Persisted with the ban.
+     */
+    private final Map<UUID, String> banReasons = new HashMap<>();
+
+    /**
+     * 0.6.8 — the distillation risk counters per account: suspicion points, the unbroken
+     * distillation streak and the overworld tick of the last distilled round (for the lazy
+     * decay). All persisted; see {@link DistillPlan} for the thresholds.
+     */
+    private final Map<UUID, Integer> suspicion = new HashMap<>();
+    private final Map<UUID, Integer> distillStreak = new HashMap<>();
+    private final Map<UUID, Long> lastDistillTick = new HashMap<>();
+
     // Runtime-only state: sessions (429) and the prompt-cache pointer.
     private final Map<UUID, Integer> sessions = new HashMap<>();
     private final Map<UUID, String> lastCacheKey = new HashMap<>();
@@ -179,6 +201,25 @@ public final class CloudTokenLedger extends SavedData {
         for (String key : banTag.getAllKeys()) {
             try {
                 bannedUntil.put(UUID.fromString(key), banTag.getLong(key));
+            } catch (IllegalArgumentException ignored) {
+                // A malformed key in the save is skipped, never crashes the ledger load.
+            }
+        }
+        CompoundTag reasonTag = tag.getCompound("banReasons");
+        for (String key : reasonTag.getAllKeys()) {
+            try {
+                banReasons.put(UUID.fromString(key), reasonTag.getString(key));
+            } catch (IllegalArgumentException ignored) {}
+        }
+        // 0.6.8: the distillation risk counters survive a restart too.
+        CompoundTag suspicionTag = tag.getCompound("distillRisk");
+        for (String key : suspicionTag.getAllKeys()) {
+            try {
+                UUID player = UUID.fromString(key);
+                CompoundTag entry = suspicionTag.getCompound(key);
+                suspicion.put(player, entry.getInt("suspicion"));
+                distillStreak.put(player, entry.getInt("streak"));
+                lastDistillTick.put(player, entry.getLong("lastTick"));
             } catch (IllegalArgumentException ignored) {
                 // A malformed key in the save is skipped, never crashes the ledger load.
             }
@@ -220,6 +261,22 @@ public final class CloudTokenLedger extends SavedData {
             }
         }
         tag.put("bans", banTag);
+        CompoundTag reasonTag = new CompoundTag();
+        for (Map.Entry<UUID, String> entry : banReasons.entrySet()) {
+            if (bannedUntil.getOrDefault(entry.getKey(), 0L) > nowTick()) {
+                reasonTag.putString(entry.getKey().toString(), entry.getValue());
+            }
+        }
+        tag.put("banReasons", reasonTag);
+        CompoundTag riskTag = new CompoundTag();
+        for (UUID player : suspicion.keySet()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putInt("suspicion", suspicion.getOrDefault(player, 0));
+            entry.putInt("streak", distillStreak.getOrDefault(player, 0));
+            entry.putLong("lastTick", lastDistillTick.getOrDefault(player, 0L));
+            riskTag.put(player.toString(), entry);
+        }
+        tag.put("distillRisk", riskTag);
         return tag;
     }
 
@@ -353,9 +410,24 @@ public final class CloudTokenLedger extends SavedData {
      * restart cannot shorten the ban.
      */
     public synchronized void banFor(UUID player, long ticks) {
+        banFor(player, ticks, BAN_REASON_JAILBREAK);
+    }
+
+    /**
+     * 0.6.8 — the same ban with an explicit reason: {@link #BAN_REASON_JAILBREAK} (the 429
+     * cooldown of red-team mining) or {@link #BAN_REASON_DISTILLATION} (the 403 ban of the
+     * model-extraction watch). The reason is what the stations display.
+     */
+    public synchronized void banFor(UUID player, long ticks, String reason) {
         long until = nowTick() + Math.max(0, ticks);
         bannedUntil.merge(player, until, Math::max);
+        banReasons.put(player, reason == null ? BAN_REASON_JAILBREAK : reason);
         setDirty();
+    }
+
+    /** The reason string of the running ban ({@code null} when none). */
+    public synchronized String banReason(UUID player) {
+        return banRemainingTicks(player) > 0 ? banReasons.get(player) : null;
     }
 
     /** Ends the account's ban cooldown early (the ledger's own reset; nothing else lifts a ban). */
@@ -379,6 +451,81 @@ public final class CloudTokenLedger extends SavedData {
     private static long nowTick() {
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         return server == null ? 0L : server.overworld().getGameTime();
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.8 — the distillation risk game (suspicion, streak, decay, 403) //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * Books one distilled round on the account and returns the updated suspicion. Rapid-fire
+     * rounds grow the streak bonus; the counters decay lazily whenever they are read.
+     */
+    public synchronized int onDistillRound(UUID player) {
+        int current = liveSuspicion(player);
+        int streak = distillStreak.getOrDefault(player, 0);
+        int updated = DistillPlan.suspicionAfter(current, streak);
+        suspicion.put(player, updated);
+        distillStreak.put(player, Math.min(streak + 1, 64));
+        lastDistillTick.put(player, nowTick());
+        setDirty();
+        return updated;
+    }
+
+    /**
+     * Books one ordinary (cover-traffic) cloud round: relief per {@link DistillPlan#COVER_RELIEF}
+     * and the extraction streak resets — real usage hides the extraction.
+     */
+    public synchronized int onCoverRound(UUID player) {
+        int current = liveSuspicion(player);
+        int updated = DistillPlan.relieved(current);
+        suspicion.put(player, updated);
+        distillStreak.put(player, 0);
+        setDirty();
+        return updated;
+    }
+
+    /** The account's live suspicion: decayed lazily by the ticks since the last distillation. */
+    public synchronized int suspicionOf(UUID player) {
+        return liveSuspicion(player);
+    }
+
+    /** The account's unbroken distillation streak (0 after a cover round). */
+    public synchronized int distillStreakOf(UUID player) {
+        liveSuspicion(player); // reading keeps the decay honest
+        return distillStreak.getOrDefault(player, 0);
+    }
+
+    /**
+     * Called by the station when a distilled round settles: if the bookkeeper crossed
+     * {@link DistillPlan#SUSPICION_LIMIT} the provider trips the 403 ban
+     * ({@code hypercluster:ledger.403}) and the account keeps {@link DistillPlan#POST_BAN_SUSPICION}
+     * points after the cooldown. Returns true when this call tripped the ban.
+     */
+    public synchronized boolean checkDistillBan(UUID player) {
+        if (!DistillPlan.bans(liveSuspicion(player))) {
+            return false;
+        }
+        banFor(player, DISTILL_BAN_TICKS, BAN_REASON_DISTILLATION);
+        suspicion.put(player, DistillPlan.POST_BAN_SUSPICION);
+        distillStreak.put(player, 0);
+        setDirty();
+        return true;
+    }
+
+    /** The decay-aware suspicion without touching persistence. */
+    private int liveSuspicion(UUID player) {
+        int current = suspicion.getOrDefault(player, 0);
+        if (current <= 0 || !lastDistillTick.containsKey(player)) {
+            return current;
+        }
+        long quiet = nowTick() - lastDistillTick.getOrDefault(player, 0L);
+        int decayed = DistillPlan.decayed(current, quiet);
+        if (decayed != current) {
+            suspicion.put(player, decayed);
+            setDirty();
+        }
+        return decayed;
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////

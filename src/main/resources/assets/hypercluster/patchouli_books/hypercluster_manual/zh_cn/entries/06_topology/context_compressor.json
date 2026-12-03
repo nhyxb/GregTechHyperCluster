@@ -1,0 +1,17 @@
+{
+  "name": "上下文压缩机",
+  "category": "hypercluster:06_topology",
+  "icon": "hypercluster:context_compressor",
+  "sortnum": 4,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "高负载/长上下文推理的 MoE 路由柜会通过$(bold)可选的流体输出仓$()持续排出 $(item)KV Cache 热流体$()（8 mB/t，充能 DeepThink 时翻倍）。不接输出仓则自动排空——旧结构完全不受影响；流体仓满也只是暂停排出，不会压垮推理。"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "LuV 压缩回流",
+      "text": "$(item)上下文压缩机$()（3×3×3 LuV 小多方块）是真正的配方机器：100 mB 热流体 + 16 CWU/t + LuV 电力 → 25 mB $(item)压缩 KV Cache$()。压缩回流有两条路：$(li)$(bold)功耗优化$()——压缩 KV Cache 是比 PCB 冷却液更冷一级的冷板冷却液（冷却功耗 -30%）；$(li)$(bold)持续推理吞吐$()——路由柜的流体输入仓存有压缩 KV Cache 时，冷启动每 tick 额外饮入最多 4 mB，每 mB 加载快 1 tick，模型掉线后回线速度翻倍。"
+    }
+  ]
+}

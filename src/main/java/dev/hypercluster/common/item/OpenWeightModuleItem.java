@@ -42,6 +42,14 @@ import javax.annotation.Nullable;
  * that is the model every pre-0.6.5 pretraining run minted. A module may also carry a
  * quantisation level ({@value #QUANT_TAG}, {@code fp16}/{@code int8}/{@code int4}): lower
  * precision shrinks the VRAM a deployment reserves at a small inference-quality cost.
+ *
+ * <p>
+ * <b>0.6.8 weight quality.</b> Four more persisted quality flags ride along: the GRPO
+ * self-play reinforcement level ({@value #GRPO_TAG}, raises the deployed model's inference
+ * bonus ceiling), the balanced domain-mix bonus ({@value #BALANCED_TAG}), the overfitting
+ * penalty ({@value #OVERFIT_TAG}, fed a single domain too long) and the distilled-watermark
+ * contamination ({@value #WATERMARK_TAG}, trained on unscrubbed synthetic data). All four are
+ * long-lived on-disk contracts like the rest of the tag set.
  */
 public class OpenWeightModuleItem extends Item {
 
@@ -59,6 +67,14 @@ public class OpenWeightModuleItem extends Item {
     public static final String QUANT_TAG = "hc_quant";
     /** 0.6.6 — the red-team security certification ({@value #CERT_NONE} none / C / B / A). */
     public static final String CERT_TAG = "hc_cert";
+    /** 0.6.8 — the GRPO self-play reinforcement level ({@code 0..3}). */
+    public static final String GRPO_TAG = "hc_grpo";
+    /** 0.6.8 — the balanced domain-mix bonus (weight quality +, penalty cleared). */
+    public static final String BALANCED_TAG = "hc_balanced";
+    /** 0.6.8 — the overfitting penalty level ({@code 0..2}, weaker deployed bonus). */
+    public static final String OVERFIT_TAG = "hc_overfit";
+    /** 0.6.8 — the provider watermark left by unscrubbed synthetic training data. */
+    public static final String WATERMARK_TAG = "hc_watermark";
 
     /** No red-team certification: the model may serve, at the base price. */
     public static final int CERT_NONE = 0;
@@ -111,12 +127,15 @@ public class OpenWeightModuleItem extends Item {
      * 0.6.5 — copies a source module's whole identity (model id, domain, precision, version and
      * run lineage) onto {@code target}, exactly the contract the micro burner's weight-duplication
      * recipe needs: a duplicated module IS the same weights on a second carrier, not a new run.
+     * 0.6.8 — the weight-quality flags travel with the weights: a duplicate of reinforced /
+     * balanced / overfit / watermarked weights is the same quality on a second carrier.
      */
     public static ItemStack cloneIdentity(ItemStack source, ItemStack target) {
         ItemStack copy = target.copy();
         copy.setCount(1);
         CompoundTag tag = copy.getOrCreateTag();
-        for (String key : new String[] { MODEL_TAG, DOMAIN_TAG, PRECISION_TAG, VERSION_TAG, RUNS_TAG }) {
+        for (String key : new String[] { MODEL_TAG, DOMAIN_TAG, PRECISION_TAG, VERSION_TAG, RUNS_TAG,
+                GRPO_TAG, BALANCED_TAG, OVERFIT_TAG, WATERMARK_TAG }) {
             if (source.hasTag() && source.getTag().contains(key)) {
                 tag.put(key, source.getTag().get(key).copy());
             }
@@ -209,6 +228,75 @@ public class OpenWeightModuleItem extends Item {
         };
     }
 
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.8 — weight quality: GRPO reinforcement, domain mix, watermark contamination //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /** The module's GRPO self-play reinforcement level, clamped to {@code 0..3}. */
+    public static int grpo(ItemStack stack) {
+        CompoundTag tag = stack.getTag();
+        return tag == null ? 0 : Math.max(0, Math.min(3, tag.getInt(GRPO_TAG)));
+    }
+
+    /**
+     * A copy of {@code stack} reinforced one further GRPO level. Reinforcement never downgrades
+     * and stops at the {@link dev.hypercluster.common.machine.training.GrpoPlan#MAX_LEVEL} cap.
+     */
+    public static ItemStack reinforce(ItemStack stack) {
+        ItemStack copy = stack.copy();
+        copy.setCount(1);
+        copy.getOrCreateTag().putInt(GRPO_TAG, Math.min(3, grpo(copy) + 1));
+        return copy;
+    }
+
+    /** True when the module carries the balanced domain-mix bonus. */
+    public static boolean isBalanced(ItemStack stack) {
+        CompoundTag tag = stack.getTag();
+        return tag != null && tag.getBoolean(BALANCED_TAG);
+    }
+
+    /** A copy of {@code stack} with the balanced domain-mix bonus set (never removed once given). */
+    public static ItemStack markBalanced(ItemStack stack, boolean balanced) {
+        if (!balanced) {
+            return stack.copy();
+        }
+        ItemStack copy = stack.copy();
+        copy.setCount(1);
+        copy.getOrCreateTag().putBoolean(BALANCED_TAG, true);
+        return copy;
+    }
+
+    /** The module's overfitting penalty level, clamped to {@code 0..2}. */
+    public static int overfit(ItemStack stack) {
+        CompoundTag tag = stack.getTag();
+        return tag == null ? 0 : Math.max(0, Math.min(2, tag.getInt(OVERFIT_TAG)));
+    }
+
+    /** A copy of {@code stack} stamped with an overfit level (the deeper of old and new). */
+    public static ItemStack markOverfit(ItemStack stack, int level) {
+        ItemStack copy = stack.copy();
+        copy.setCount(1);
+        int kept = Math.max(overfit(copy), Math.max(0, Math.min(2, level)));
+        if (kept > 0) {
+            copy.getOrCreateTag().putInt(OVERFIT_TAG, kept);
+        }
+        return copy;
+    }
+
+    /** True when the weights were trained on unscrubbed watermarked synthetic data. */
+    public static boolean isWatermarked(ItemStack stack) {
+        CompoundTag tag = stack.getTag();
+        return tag != null && tag.getBoolean(WATERMARK_TAG);
+    }
+
+    /** A copy of {@code stack} flagged as carrying the provider's watermark (never removable). */
+    public static ItemStack markWatermarked(ItemStack stack) {
+        ItemStack copy = stack.copy();
+        copy.setCount(1);
+        copy.getOrCreateTag().putBoolean(WATERMARK_TAG, true);
+        return copy;
+    }
+
     /** The module's training domain, or an empty string for an untagged stack. */
     public static String domain(ItemStack stack) {
         CompoundTag tag = stack.getTag();
@@ -255,6 +343,25 @@ public class OpenWeightModuleItem extends Item {
             tooltip.add(Component.translatable("item.hypercluster.open_weight_module.cert",
                     Component.translatable(certKey(cert(stack))).withStyle(certColor(cert(stack))))
                     .withStyle(ChatFormatting.GRAY));
+            // 0.6.8: the persisted weight-quality flags — reinforcement, domain mix, watermark.
+            int grpo = grpo(stack);
+            if (grpo > 0) {
+                tooltip.add(Component.translatable("item.hypercluster.open_weight_module.grpo",
+                        Component.literal(String.valueOf(grpo)).withStyle(ChatFormatting.LIGHT_PURPLE))
+                        .withStyle(ChatFormatting.GRAY));
+            }
+            if (isBalanced(stack)) {
+                tooltip.add(Component.translatable("item.hypercluster.open_weight_module.balanced")
+                        .withStyle(ChatFormatting.GREEN));
+            }
+            if (overfit(stack) > 0) {
+                tooltip.add(Component.translatable("item.hypercluster.open_weight_module.overfit",
+                        String.valueOf(overfit(stack))).withStyle(ChatFormatting.RED));
+            }
+            if (isWatermarked(stack)) {
+                tooltip.add(Component.translatable("item.hypercluster.open_weight_module.watermark")
+                        .withStyle(ChatFormatting.RED));
+            }
         }
         tooltip.add(Component.translatable("item.hypercluster.open_weight_module.tooltip")
                 .withStyle(ChatFormatting.GRAY));

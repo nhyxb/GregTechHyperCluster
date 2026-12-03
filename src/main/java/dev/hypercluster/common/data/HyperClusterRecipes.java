@@ -1,5 +1,6 @@
 package dev.hypercluster.common.data;
 
+import com.gregtechceu.gtceu.api.GTValues;
 import com.gregtechceu.gtceu.api.data.chemical.ChemicalHelper;
 import com.gregtechceu.gtceu.api.data.chemical.material.MarkerMaterials;
 import com.gregtechceu.gtceu.api.data.tag.TagPrefix;
@@ -25,6 +26,7 @@ import dev.hypercluster.HyperCluster;
 import dev.hypercluster.common.item.HyperClusterItems;
 import dev.hypercluster.common.item.OpenWeightModuleItem;
 import dev.hypercluster.common.machine.datacenter.IvInferenceHatchMachine;
+import dev.hypercluster.common.machine.datacenter.KvCacheRating;
 
 import static com.gregtechceu.gtceu.api.GTValues.EV;
 import static com.gregtechceu.gtceu.api.GTValues.HV;
@@ -53,6 +55,7 @@ public final class HyperClusterRecipes {
         registerCloudSurvivalRecipes(provider);
         registerLuVRecipes(provider);
         registerTopologyRecipes(provider);
+        registerContextCompressionRecipes(provider);
         registerRedTeamExpansionRecipes(provider);
         registerIndustrySurvivalRecipes(provider);
         GTRecipeTypes.VACUUM_RECIPES
@@ -270,6 +273,19 @@ public final class HyperClusterRecipes {
                 .outputItems(ChemicalHelper.get(TagPrefix.dust, GTMaterials.Silicon))
                 .EUt(1024)
                 .duration(100)
+                .save(provider);
+
+        // 0.6.8 — the watermark wash: watermarked synthetic data in, the scrubbed variant of the
+        // same training domain out (the tower's recipe logic copies the domain tag at settle).
+        // Some of the provider's tracking junk falls out as corrupted noise.
+        HyperClusterRecipeTypes.DATA_SCRUBBING_RECIPES
+                .recipeBuilder(HyperCluster.id("wash_watermark"))
+                .inputItems(new ItemStack(HyperClusterItems.WATERMARKED_SYNTHETIC_DATASET.get()))
+                .inputFluids(GTMaterials.DistilledWater.getFluid(500))
+                .outputItems(new ItemStack(HyperClusterItems.DISTILLED_SYNTHETIC_DATASET.get()))
+                .chancedOutput(new ItemStack(HyperClusterItems.CORRUPTED_NOISE.get()), "3/10", 0)
+                .EUt(GTValues.V[GTValues.EV])
+                .duration(200)
                 .save(provider);
     }
 
@@ -830,6 +846,42 @@ public final class HyperClusterRecipes {
                 'C', GTCraftingComponents.CIRCUIT.get(LuV),
                 'F', ChemicalHelper.get(TagPrefix.wireFine, GTMaterials.Platinum),
                 'S', GTCraftingComponents.SENSOR.get(LuV));
+
+        // 0.6.8 — context compressor controller: tungsten-steel frames around a LuV hull with
+        // compressor-grade pistons (an LuV emitter) and platinum wiring.
+        VanillaRecipeHelper.addShapedRecipe(provider, true,
+                HyperCluster.id("context_compressor"),
+                HyperClusterMachines.CONTEXT_COMPRESSOR.asStack(1),
+                "PFP",
+                "EMF",
+                "PCP",
+                'P', ChemicalHelper.get(TagPrefix.plate, GTMaterials.TungstenSteel),
+                'F', ChemicalHelper.get(TagPrefix.frameGt, GTMaterials.TungstenSteel),
+                'E', GTCraftingComponents.EMITTER.get(LuV),
+                'C', GTCraftingComponents.CIRCUIT.get(LuV),
+                'M', GTCraftingComponents.HULL.get(LuV));
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+    // 0.6.8 — KV Cache thermal fluid and the context compressor //
+    ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * The context compressor is a true recipe machine: hot KV Cache from a busy MoE router in,
+     * dense compressed KV Cache out, {@value KvCacheRating#COMPRESS_CWUT} CWU/t through the
+     * computation reception hatch on top of LuV power. The compressed fluid flows back two ways —
+     * premium cold-plate fill for the racks (功耗优化) and the router's fast cold-start reserve
+     * (持续推理吞吐), see {@link KvCacheRating}.
+     */
+    private static void registerContextCompressionRecipes(java.util.function.Consumer<FinishedRecipe> provider) {
+        HyperClusterRecipeTypes.CONTEXT_COMPRESSION_RECIPES
+                .recipeBuilder(HyperCluster.id("compress_kv_cache"))
+                .inputFluids(HyperClusterFluids.KV_CACHE_THERMAL.getFluid(KvCacheRating.COMPRESS_INPUT_MB))
+                .outputFluids(HyperClusterFluids.COMPRESSED_KV_CACHE.getFluid(KvCacheRating.COMPRESS_OUTPUT_MB))
+                .CWUt(KvCacheRating.COMPRESS_CWUT)
+                .EUt(GTValues.V[GTValues.LuV])
+                .duration(100)
+                .save(provider);
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////

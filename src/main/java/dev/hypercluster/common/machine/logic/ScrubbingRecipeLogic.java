@@ -15,6 +15,7 @@ import net.minecraft.world.item.crafting.Ingredient;
 import dev.hypercluster.HyperCluster;
 import dev.hypercluster.common.data.TelemetryDomain;
 import dev.hypercluster.common.item.HighPurityDatasetItem;
+import dev.hypercluster.common.item.SyntheticDatasetItem;
 
 /**
  * 0.6.6 · the data scrubbing tower's recipe logic: poisoned samples.
@@ -74,6 +75,15 @@ public class ScrubbingRecipeLogic extends RecipeLogic {
                 name.startsWith("scrub_") && name.endsWith("_telemetry_log");
     }
 
+    /**
+     * 0.6.8 · true for the watermark wash ({@code data_scrubbing/wash_watermark}): watermarked
+     * synthetic data in, the scrubbed variant of the same training domain out.
+     */
+    public static boolean isWashRecipe(GTRecipe recipe) {
+        return recipe != null &&
+                dev.hypercluster.common.machine.RecipeIds.is(recipe.id, HyperCluster.MOD_ID, "wash_watermark");
+    }
+
     @Override
     protected ActionResult handleRecipeIO(GTRecipe recipe, IO io) {
         if (io == IO.OUT && isScrubRecipe(recipe) && rollsPoison()) {
@@ -83,7 +93,47 @@ public class ScrubbingRecipeLogic extends RecipeLogic {
             }
             // The flagged dataset stacks with nothing clean and did not fit: settle the batch clean.
         }
+        if (isWashRecipe(recipe)) {
+            // 0.6.8 · the distilled output inherits the watermarked input's training domain. GT
+            // recipes cannot express "copy the NBT over", so the tower captures the domain when
+            // the input settles (the watermarked stack is gone by export time) and stamps the
+            // twin on the way out. The slot rides the tower's persisted state: a save mid-wash
+            // keeps the stamp.
+            if (io == IO.IN &&
+                    machine instanceof dev.hypercluster.common.machine.DataScrubbingTowerMachine intake) {
+                ItemStack template = dev.hypercluster.common.machine.MultiblockItemBuses.take(intake,
+                        SyntheticDatasetItem::isWatermarked, 1, true);
+                intake.setPendingWashDomain(template.isEmpty() ? null : SyntheticDatasetItem.domain(template));
+            }
+            if (io == IO.OUT &&
+                    machine instanceof dev.hypercluster.common.machine.DataScrubbingTowerMachine tower) {
+                TelemetryDomain domain = TelemetryDomain.byId(tower.getPendingWashDomain());
+                if (domain != null) {
+                    return super.handleRecipeIO(withStampedDistillate(recipe, domain), io);
+                }
+            }
+        }
         return super.handleRecipeIO(recipe, io);
+    }
+
+    /** A copy of {@code recipe} whose distilled output is stamped with {@code domain}. */
+    public static GTRecipe withStampedDistillate(GTRecipe recipe, TelemetryDomain domain) {
+        GTRecipe stamped = recipe.copy();
+        stamped.outputs.replaceAll((capability, contents) -> capability != ItemRecipeCapability.CAP ?
+                contents :
+                contents.stream().map(content -> stampedDistillate(content, domain)).toList());
+        return stamped;
+    }
+
+    private static Content stampedDistillate(Content content, TelemetryDomain domain) {
+        ItemStack stack = outputStack(content);
+        if (stack.isEmpty() || !SyntheticDatasetItem.isDistilled(stack)) {
+            return content;
+        }
+        // Same contract as the poison swap: GT's item capability casts contents back to
+        // Ingredient at settlement, so the stamped stack rides in a SizedIngredient.
+        return new Content(SizedIngredient.create(SyntheticDatasetItem.distilled(domain)), content.chance,
+                content.maxChance, content.tierChanceBoost);
     }
 
     /** The roll of one batch: server-side, from the level's random. */

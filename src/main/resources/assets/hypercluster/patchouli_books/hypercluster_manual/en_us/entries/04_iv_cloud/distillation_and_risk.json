@@ -1,0 +1,22 @@
+{
+  "name": "Closed-Source Distillation & the Risk Game",
+  "category": "hypercluster:04_iv_cloud",
+  "icon": "hypercluster:watermarked_synthetic_dataset",
+  "sortnum": 4,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Tick $(bold)Distill$() on an $(item)API Satellite Station$() and every round changes: instead of the demo service, the station spends Tokens asking the closed-source model for a $(item)Watermarked Synthetic Dataset$() — one clean dataset of any domain in, one watermarked synthetic twin of the same domain out. Feeding it to a tensor pretraining cluster $(bold)halves the training time$(). Distilled rounds are dearer and slower than the demo service (base 80,000 Tokens, 200 ticks)."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "The Risk Game",
+      "text": "The provider watches for model extraction: $(li)every distilled round raises the account's $(bold)suspicion$(); $(li)consecutive rounds add a growing $(bold)streak bonus$(); $(li)at suspicion $(bold)12$() the provider trips a $(bold)403 account ban$() (10 minutes) that blocks new rounds at every station; $(li)$(bold)cover traffic$() — ordinary cloud rounds — washes suspicion off and resets the streak; $(li)suspicion also decays on its own; $(li)with $(bold)several bound credential cards$() in the rack, the station rotates to the next clean card automatically (soft threshold 8)."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Watermarks & Scrubbing",
+      "text": "Feeding $(item)watermarked$() synthetic data straight into pretraining stamps $(bold)watermark contamination$() on the exported weights: a visibly weaker by-product bonus when deployed and a red alert on the router. Wash it first: the data tower's $(bold)watermark wash$() recipe (500 mB distilled water) turns it into a $(item)Distilled Synthetic Dataset$() — the same doubled training speed with zero quality loss. $(br2)Distilled rounds carried by a local fallback gateway come out clean: local silicon leaves no provider watermark."
+    }
+  ]
+}
