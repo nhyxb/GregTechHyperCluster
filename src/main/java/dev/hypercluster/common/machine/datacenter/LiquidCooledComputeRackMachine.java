@@ -13,6 +13,7 @@ import com.gregtechceu.gtceu.api.machine.property.GTMachineModelProperties;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.transfer.item.CustomItemStackHandler;
 import com.gregtechceu.gtceu.client.model.machine.MachineRenderState;
+import com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine;
 import com.gregtechceu.gtceu.utils.FormattingUtil;
 
 import com.lowdragmc.lowdraglib.gui.widget.Widget;
@@ -162,6 +163,10 @@ public class LiquidCooledComputeRackMachine extends WorkableElectricMultiblockMa
         for (var part : getParts()) {
             if (part instanceof IMaintenanceMachine maintenanceMachine) {
                 this.maintenance = maintenanceMachine;
+            } else if (part instanceof FluidHatchPartMachine hatch && hatch.tank.handlerIO == IO.IN) {
+                // LDLib installs the change callback before assigning its key. Wait for storage
+                // initialization before settleTick can first mutate the tank.
+                hatch.tank.getSyncStorage().init();
             }
         }
         this.environmentMultiplier = DatacenterRating.environmentMultiplier(getLevel(), getPos());
@@ -315,7 +320,7 @@ public class LiquidCooledComputeRackMachine extends WorkableElectricMultiblockMa
      */
     protected FluidStack drainCoolant() {
         for (var part : getParts()) {
-            if (!(part instanceof com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine hatch) ||
+            if (!(part instanceof FluidHatchPartMachine hatch) ||
                     hatch.tank.handlerIO != IO.IN) {
                 continue;
             }

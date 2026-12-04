@@ -100,8 +100,12 @@ legacyForge {
     }
 }
 
+def gtceuRuntimeVersion = providers.gradleProperty('gtceu_runtime_version').orElse(gtceu_version)
 dependencies {
-    modImplementation("com.gregtechceu.gtceu:gtceu-${minecraft_version}:${gtceu_version}:slim") {
+    modCompileOnly("com.gregtechceu.gtceu:gtceu-${minecraft_version}:${gtceu_version}:slim") {
+        transitive = false
+    }
+    modRuntimeOnly("com.gregtechceu.gtceu:gtceu-${minecraft_version}:${gtceuRuntimeVersion.get()}:slim") {
         transitive = false
     }
     modImplementation("com.lowdragmc.ldlib:ldlib-forge-${minecraft_version}:${ldlib_version}") {
@@ -127,7 +131,7 @@ tasks.named('processResources', ProcessResources).configure {
         mod_version: version,
         minecraft_version: minecraft_version,
         forge_version: forge_version,
-        gtceu_version: gtceu_version,
+        gtceu_version_range: gtceu_version_range,
     ]
     inputs.properties(metadata)
     filesMatching('META-INF/mods.toml') {

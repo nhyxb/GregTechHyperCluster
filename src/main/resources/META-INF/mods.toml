@@ -25,6 +25,6 @@ side = "BOTH"
 [[dependencies.${mod_id}]]
 modId = "gtceu"
 mandatory = true
-versionRange = "[${gtceu_version}]"
+versionRange = "${gtceu_version_range}"
 ordering = "AFTER"
 side = "BOTH"

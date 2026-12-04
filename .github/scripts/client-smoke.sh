@@ -3,6 +3,9 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 evidence_dir=${1:-ci-logs/client-smoke}
+if (( $# > 0 )); then
+    shift
+fi
 mkdir -p "$evidence_dir" run
 
 game_dir=$(mktemp -d "$PWD/run/client-smoke.XXXXXX")
@@ -81,7 +84,7 @@ display=:$(<"$display_file")
 
 : > "$client_log"
 setsid env -u WAYLAND_DISPLAY DISPLAY="$display" LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null \
-    ./gradlew --no-daemon --console=plain "-PhyperclusterClientSmokeDir=$game_dir" runClient \
+    ./gradlew --no-daemon --console=plain "-PhyperclusterClientSmokeDir=$game_dir" "$@" runClient \
     > "$client_log" 2>&1 &
 gradle_pid=$!
 

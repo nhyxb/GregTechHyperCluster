@@ -8,7 +8,7 @@ GregTech CEu Modern 的 Minecraft 1.20.1 Forge 附属模组。首版范围和开
 | --- | --- |
 | Minecraft | 1.20.1 |
 | Forge | 47.4.0 |
-| GTCEu Modern | 7.4.0 |
+| GTCEu Modern | 支持 7.4.x–7.5.x（1.20.1 Forge），编译与开发运行默认使用 7.5.3 |
 | LDLib / Registrate / Configuration | 1.0.40.b / MC1.20-1.3.11 / 2.2.0 |
 | Java（Gradle、编译和游戏） | 17 |
 | Java（NeoFormRuntime 生成开发产物） | 21 |
@@ -16,6 +16,8 @@ GregTech CEu Modern 的 Minecraft 1.20.1 Forge 附属模组。首版范围和开
 | Parchment | 1.20.1-2023.09.03 |
 
 工程基于 [GTCEu 1.20.1 官方模板 19cc903](https://github.com/GregTechCEu/1.20.1-Addon-Template/tree/19cc9032b50b378033f95e1e8e0de1ab4e3bf062)。模组 ID 为 `hypercluster`，Java 包为 `dev.hypercluster`。
+
+本分支构建的 HyperCluster JAR 声明 GTCEu 依赖范围 `[7.4.0,7.6.0)`。CI 始终使用 GTCEu 7.5.3 编译，再用两端版本运行相同的模组代码。可用 `./gradlew -Pgtceu_runtime_version=7.4.0 runGametest` 切换测试的运行版本。
 
 在项目根目录执行以下命令。环境脚本优先使用 `.tools/jdk-17`，也接受指向 Java 17 JDK 的 `JAVA_HOME`。Java 21 可放在 `.tools/jdk-21`，也可通过 `HYPERCLUSTER_JDK_21` 指定。Gradle 则可通过 Foojay 自动下载缺少的工具链。IDE 可导入 `build.gradle` 并选择 Java 17 作为 Gradle JVM。
 
@@ -39,7 +41,7 @@ source env.fish
 ./gradlew runGametest
 ```
 
-资源生成输出在 `src/generated/resources/`，构建产物在 `build/libs/`。首次构建会下载 Gradle 和开发依赖。在启用命令的测试世界里可用 `/give @s hypercluster:mining_telemetry_log` 验证物品注册和模型。`runGametest` 以 headless 方式跑全部回归（Forge GameTestServer，目前 **128** 个用例，覆盖物品/配方、P02 结算探针、P03/P04 闭环与边界、P05/P06 生存配方存在性、0.2 EV 数据工坊全链、0.2.1 微调与红队对齐链、0.3 IV 智算机房全链、0.4 IV 闭源云全链、0.5 视觉与结构、0.6 系列 LuV 智算/拓扑/模型注册表/机房总线、0.6.3 音效注册与 MoE 发光大屏、0.6.6 显存预留防双花 / 四领域遥测 / LoRA 家族阶数合并 / 红队投毒认证越狱（含中毒批次真实结算）、0.6.7 卫星站存取写回与持久化 / 点击服务端守卫 / 混合云推理（光缆链路、按批持有-结算-按比例退款、闭源特性拒绝与回退兜底）、0.6.8 闭源蒸馏风控（可疑度/连击/掩护流量/403 封禁/NBT 往返、卫星站蒸馏回合与凭据轮换、清洗塔去水印）与 GRPO 自我博弈（等级 NBT 持久化、GRPO_CAPPED、领域混喂裁决）与 KV Cache 热流体（冷启动加速、路由柜排出））。
+资源生成输出在 `src/generated/resources/`，构建产物在 `build/libs/`。首次构建会下载 Gradle 和开发依赖。在启用命令的测试世界里可用 `/give @s hypercluster:mining_telemetry_log` 验证物品注册和模型。`runGametest` 以 headless 方式跑全部回归（Forge GameTestServer，目前 **129** 个用例，覆盖物品/配方、P02 结算探针、P03/P04 闭环与边界、P05/P06 生存配方存在性、0.2 EV 数据工坊全链、0.2.1 微调与红队对齐链、0.3 IV 智算机房全链、0.4 IV 闭源云全链、0.5 视觉与结构、0.6 系列 LuV 智算/拓扑/模型注册表/机房总线、0.6.3 音效注册与 MoE 发光大屏、0.6.6 显存预留防双花 / 四领域遥测 / LoRA 家族阶数合并 / 红队投毒认证越狱（含中毒批次真实结算）、0.6.7 卫星站存取写回与持久化 / 点击服务端守卫 / 混合云推理（光缆链路、按批持有-结算-按比例退款、闭源特性拒绝与回退兜底）、0.6.8 闭源蒸馏风控（可疑度/连击/掩护流量/403 封禁/NBT 往返、卫星站蒸馏回合与凭据轮换、清洗塔去水印）与 GRPO 自我博弈（等级 NBT 持久化、GRPO_CAPPED、领域混喂裁决）与 KV Cache 热流体（冷启动加速、路由柜排出、压缩机接通光缆后按 4∶1 产出回流液））。
 
 > **`runGametest` 环境要求（0.4 起）**：`run/gametest/server.properties` 须为 `level-type=minecraft\:flat`（gametest 场地固定在 y=-60，`normal` 世界会在其上方生成天然岩层，遮挡 0.4 卫星站的馈源露天校验）；且 gametest 世界在多次运行之间持久化，重跑前建议删除 `run/gametest/world` 以清掉历史残留结构与账本状态。
 
@@ -51,8 +53,8 @@ source env.fish
 
 | 触发时机 | job | 做什么 |
 | --- | --- | --- |
-| PR / `main` 推送 | **`validate`**（`main` 的必需检查） | Ubuntu + Java 17，用仓库自带的 `./gradlew`：`runData` → 生成资源漂移检查 → `spotlessCheck` → `build` → 全新平坦世界的 `runGametest`。通过后上传 JAR 与 SHA-256；失败时上传 Gradle 控制台日志、游戏日志与崩溃报告。 |
-| 手动触发（`workflow_dispatch`） | `client-smoke` | 使用独立游戏目录在 Xvfb 中启动客户端。实际渲染主菜单后保存截图和日志，最后清理本次进程。 |
+| PR / `main` 推送 | **`validate`**（`main` 的必需检查）和 `validate (GTCEu 7.5.3)` | GTCEu 7.4.0 和 7.5.3 分别检查 `runData` 生成资源漂移、`spotlessCheck`、`build` 和全新平坦世界的 `runGametest`。通过后上传 JAR 与 SHA-256。失败时上传 Gradle 控制台日志、游戏日志与崩溃报告。 |
+| 手动触发（`workflow_dispatch`） | `client-smoke` | 分别在 GTCEu 7.4.0 和 7.5.3 下用独立游戏目录在 Xvfb 中启动客户端。实际渲染主菜单后保存截图和日志，最后清理本次进程。 |
 | 推送 `v*` tag | **`release`**（发版） | 先校验 tag 名 == `v{gradle.properties 的 mod_version}`（不一致直接失败），然后完整复跑 validate 全部门禁 + Xvfb 客户端冒烟，全绿后创建 GitHub Release：上传同一趟构建的主 JAR 与 `SHA256SUMS.txt`（不带 `-sources`），`v0.*` 或含 `-` 的 tag 自动标记为 pre-release，并自动生成 Release Notes（存在对应验收报告时附链接）。 |
 
 `main` 已设分支保护：`validate` 为必需检查，禁止强推与删分支。本地验证过——故意让 `spotlessCheck` 失败的 PR 会被判 `FAILURE` 并 `BLOCKED`。

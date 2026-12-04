@@ -2,6 +2,7 @@ package dev.hypercluster.common.machine.model;
 
 import com.gregtechceu.gtceu.api.capability.IEnergyContainer;
 import com.gregtechceu.gtceu.api.capability.IOpticalComputationProvider;
+import com.gregtechceu.gtceu.api.capability.recipe.IO;
 import com.gregtechceu.gtceu.api.gui.GuiTextures;
 import com.gregtechceu.gtceu.api.gui.widget.ToggleButtonWidget;
 import com.gregtechceu.gtceu.api.machine.IMachineBlockEntity;
@@ -14,6 +15,7 @@ import com.gregtechceu.gtceu.api.machine.property.GTMachineModelProperties;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.transfer.item.CustomItemStackHandler;
 import com.gregtechceu.gtceu.client.model.machine.MachineRenderState;
+import com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine;
 
 import com.lowdragmc.lowdraglib.gui.texture.GuiTextureGroup;
 import com.lowdragmc.lowdraglib.gui.texture.TextTexture;
@@ -30,6 +32,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.capability.IFluidHandler.FluidAction;
 import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.wrapper.CombinedInvWrapper;
 import net.minecraftforge.items.wrapper.RangedWrapper;
@@ -547,6 +551,9 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
         for (var part : getParts()) {
             if (part instanceof IMaintenanceMachine maintenanceMachine) {
                 this.maintenance = maintenanceMachine;
+            } else if (part instanceof FluidHatchPartMachine hatch) {
+                // Complete LDLib's callback setup before the first machine-side fill or drain.
+                hatch.tank.getSyncStorage().init();
             }
         }
         updateTickSubscription();
@@ -743,22 +750,14 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
     protected void exhaleKvCache() {
         int produced = kvCacheProductionMbPerTick();
         for (var part : getParts()) {
-            if (!(part instanceof com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine hatch)) {
-                continue;
-            }
-            // Direction lives in the part definition's registry id (GTCEu has no public IO getter
-            // on the hatch itself): GTCEu 7.4 names its fluid hatches <tier>_output_hatch /
-            // <tier>_input_hatch, so only an output hatch may receive the exhaust.
-            String path = hatch.getDefinition().getId().getPath();
-            if (!path.endsWith("output_hatch")) {
+            if (!(part instanceof FluidHatchPartMachine hatch) || hatch.tank.handlerIO != IO.OUT) {
                 continue;
             }
             var fluid = HyperClusterFluids.KV_CACHE_THERMAL.getFluid(produced);
             // fillInternal: the machine-side insert. An export hatch's capability-level fill()
             // is IO-gated against outside producers — exactly the same contract as the input
             // hatches' drainInternal in the pretraining cluster.
-            int filled = hatch.tank.fillInternal(fluid,
-                    net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+            int filled = hatch.tank.fillInternal(fluid, FluidAction.EXECUTE);
             if (filled > 0) {
                 this.kvCacheExhaledMb += filled;
                 return;
@@ -775,20 +774,16 @@ public class MoeRouterRackMachine extends WorkableElectricMultiblockMachine
             return 0;
         }
         for (var part : getParts()) {
-            if (!(part instanceof com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine hatch)) {
+            if (!(part instanceof FluidHatchPartMachine hatch) || hatch.tank.handlerIO != IO.IN) {
                 continue;
             }
             for (int slot = 0; slot < hatch.tank.getTanks(); slot++) {
                 var fluid = hatch.tank.getFluidInTank(slot);
-                if (fluid.isEmpty() ||
-                        !KvCacheRating.isCompressedKvCache(
-                                fluid.getFluid().builtInRegistryHolder().key().location().toString())) {
+                if (fluid.isEmpty() || fluid.getFluid() != HyperClusterFluids.COMPRESSED_KV_CACHE.getFluid()) {
                     continue;
                 }
                 int want = Math.min(budget, fluid.getAmount());
-                var drained = hatch.tank.drainInternal(
-                        new net.minecraftforge.fluids.FluidStack(fluid.getFluid(), want),
-                        net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+                var drained = hatch.tank.drainInternal(new FluidStack(fluid, want), FluidAction.EXECUTE);
                 if (!drained.isEmpty()) {
                     return drained.getAmount();
                 }

@@ -167,7 +167,7 @@ public final class LiquidDatacenterRating {
             return PCB_COOLANT_EFFICIENCY;
         }
         // 0.6.8 — the context compressor's return flow doubles as premium cold-plate fill.
-        if (fluidId.endsWith(":compressed_kv_cache") || fluidId.endsWith(":compressed_kv_cache_")) {
+        if (KvCacheRating.isCompressedKvCache(fluidId)) {
             return COMPRESSED_KV_CACHE_EFFICIENCY;
         }
         if (fluidId.endsWith(":distilled_water")) {
