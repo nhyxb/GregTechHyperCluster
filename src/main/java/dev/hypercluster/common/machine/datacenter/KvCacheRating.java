@@ -21,8 +21,7 @@ import javax.annotation.Nullable;
  * Cache, at {@value #COMPRESS_CWUT} CWU/t and LuV power.</li>
  * <li>Compressed KV Cache flows back two ways: as the coldest cold-plate fill the room can run
  * ({@link LiquidDatacenterRating#COMPRESSED_KV_CACHE_EFFICIENCY}, the 功耗优化 half), and as the
- * router's cold-start reserve — a loading model drinks it and reloads twice as fast, the
- * 持续推理吞吐 half.</li>
+ * router's cold-start reserve, where each mB advances loading by one extra tick.</li>
  * </ul>
  */
 public final class KvCacheRating {

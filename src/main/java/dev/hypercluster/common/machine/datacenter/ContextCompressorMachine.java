@@ -32,6 +32,12 @@ public class ContextCompressorMachine extends WorkableElectricMultiblockMachine 
         super(holder, args);
     }
 
+    @Override
+    public boolean keepSubscribing() {
+        // Joining an optical network or bringing its provider online does not notify recipe logic.
+        return isFormed();
+    }
+
     /** The hot KV Cache (mB) the current (or last) recipe squeezed, or 0. */
     public int currentIntakeMb() {
         GTRecipe recipe = recipeLogic.getLastRecipe();

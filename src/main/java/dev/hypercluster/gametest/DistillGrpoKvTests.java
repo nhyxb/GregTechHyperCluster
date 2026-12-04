@@ -1,12 +1,16 @@
 package dev.hypercluster.gametest;
 
 import com.gregtechceu.gtceu.api.GTValues;
+import com.gregtechceu.gtceu.common.data.GTBlocks;
 import com.gregtechceu.gtceu.common.data.GTMachines;
 import com.gregtechceu.gtceu.common.data.GTMaterials;
+import com.gregtechceu.gtceu.common.data.machines.GTResearchMachines;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.EnergyHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine;
+import com.gregtechceu.gtceu.common.machine.multiblock.part.MaintenanceHatchPartMachine;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -18,11 +22,13 @@ import dev.hypercluster.HyperCluster;
 import dev.hypercluster.common.cloud.CloudTokenLedger;
 import dev.hypercluster.common.cloud.DistillPlan;
 import dev.hypercluster.common.data.HyperClusterFluids;
+import dev.hypercluster.common.data.HyperClusterMachines;
 import dev.hypercluster.common.data.TelemetryDomain;
 import dev.hypercluster.common.item.HyperClusterItems;
 import dev.hypercluster.common.item.OpenWeightModuleItem;
 import dev.hypercluster.common.item.SyntheticDatasetItem;
 import dev.hypercluster.common.machine.cloud.ApiSatelliteStationMachine;
+import dev.hypercluster.common.machine.datacenter.ContextCompressorMachine;
 import dev.hypercluster.common.machine.datacenter.KvCacheRating;
 import dev.hypercluster.common.machine.datacenter.LiquidDatacenterRating;
 import dev.hypercluster.common.machine.model.MoeRouterRackMachine;
@@ -61,8 +67,8 @@ import static dev.hypercluster.gametest.TrainingTests.ensureFormed;
  * without the watermark;</li>
  * <li>GRPO self-play: the module comes back one reinforcement level higher (persisted NBT), the
  * cap refuses with GRPO_CAPPED;</li>
- * <li>the KV Cache loop: a resident router exhales hot KV fluid into its export hatch and drinks
- * compressed KV Cache to reload twice as fast (the cold-start reserve).</li>
+ * <li>the KV Cache loop: a resident router exhausts hot KV fluid and consumes compressed KV Cache
+ * to advance its cold start. The LuV compressor returns compressed fluid using native CWU/t.</li>
  * </ul>
  *
  * <p>
@@ -492,13 +498,15 @@ public class DistillGrpoKvTests {
                             TrainingRating.DOMAIN_MINING, TrainingRating.PRECISION, 4, 1));
         });
 
-        // 14 loading ticks with a 4 mB/tick compressed budget advance ~5 ticks each — the model
-        // must be resident well before the unboosted 32-tick cold start would finish.
-        helper.runAtTickTime(100, () -> {
+        // At most 20 ticks have passed since deployment, less than the unboosted 32-tick load.
+        helper.runAtTickTime(60, () -> {
             MoeRouterRackMachine machine = router.controller();
             helper.assertTrue(machine.getState() == MoeRouterRackMachine.State.ONLINE,
                     "the compressed reserve must shorten the cold start, got " + machine.getState() +
                             " progress " + machine.getLoadProgressTicks());
+            FluidHatchPartMachine importHatch = (FluidHatchPartMachine) metaMachine(helper, new BlockPos(12, 1, 3));
+            helper.assertTrue(importHatch.tank.getFluidInTank(0).getAmount() < 8000,
+                    "the compressed reserve must be debited from the fluid input hatch");
         });
 
         // A resident model exhales hot KV Cache into the export hatch.
@@ -515,6 +523,68 @@ public class DistillGrpoKvTests {
                     "the export hatch must hold the hot KV Cache fluid");
             System.out.printf("[HC-068] kv: cold-start boost + %d mB exhaled OK%n",
                     machine.getKvCacheExhaledMb());
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "hc_network_field", batch = BATCH + "_07_compression", timeoutTicks = 280)
+    public static void contextCompressorRequiresOpticalCompute(GameTestHelper helper) {
+        TopologyTests.fillFloor(helper, 1, 1, 1, 6, 6);
+        var rack = placeLiquidRack(helper, 2, 2, 2);
+        for (BlockPos pos : BlockPos.betweenClosed(new BlockPos(3, 2, 9), new BlockPos(5, 4, 11))) {
+            helper.setBlock(pos, GTBlocks.MACHINE_CASING_LuV.get().defaultBlockState());
+        }
+
+        BlockPos controllerPos = new BlockPos(4, 3, 9);
+        BlockPos receiverPos = controllerPos.above();
+        BlockPos energyPos = new BlockPos(3, 2, 9);
+        BlockPos maintenancePos = new BlockPos(5, 2, 9);
+        BlockPos inputPos = new BlockPos(3, 3, 9);
+        BlockPos outputPos = new BlockPos(5, 3, 9);
+        helper.setBlock(controllerPos, HyperClusterMachines.CONTEXT_COMPRESSOR.getBlock().defaultBlockState());
+        helper.setBlock(receiverPos, GTResearchMachines.COMPUTATION_HATCH_RECEIVER.getBlock().defaultBlockState());
+        helper.setBlock(energyPos, GTMachines.ENERGY_INPUT_HATCH[GTValues.LuV].getBlock().defaultBlockState());
+        helper.setBlock(maintenancePos, GTMachines.MAINTENANCE_HATCH.getBlock().defaultBlockState());
+        helper.setBlock(inputPos, GTMachines.FLUID_IMPORT_HATCH[GTValues.LuV].getBlock().defaultBlockState());
+        helper.setBlock(outputPos, GTMachines.FLUID_EXPORT_HATCH[GTValues.LuV].getBlock().defaultBlockState());
+        ((MaintenanceHatchPartMachine) metaMachine(helper, maintenancePos)).fixAllMaintenanceProblems();
+
+        var compressor = (ContextCompressorMachine) metaMachine(helper, controllerPos);
+        var input = (FluidHatchPartMachine) metaMachine(helper, inputPos);
+        var output = (FluidHatchPartMachine) metaMachine(helper, outputPos);
+        primeEnergyForTest((EnergyHatchPartMachine) metaMachine(helper, energyPos), helper, 20, 260);
+        primeEnergyForTest(rack.energyHatch(), helper, 20, 260);
+
+        helper.runAtTickTime(40, () -> {
+            ensureFormed(compressor);
+            ensureFormed(rack.controller());
+            helper.assertTrue(compressor.isFormed(), "context compressor must form with standard LuV hatches");
+            rack.controller().getBladeInventory().setStackInSlot(0,
+                    new ItemStack(HyperClusterItems.LUV_LIQUID_BLADE.get()));
+            rack.fluidHatch().tank.setFluidInTank(0, GTMaterials.DistilledWater.getFluid(32000));
+            input.tank.setFluidInTank(0,
+                    HyperClusterFluids.KV_CACHE_THERMAL.getFluid(KvCacheRating.COMPRESS_INPUT_MB));
+        });
+        helper.runAtTickTime(75, () -> {
+            helper.assertTrue(!compressor.getRecipeLogic().isWorking() &&
+                    input.tank.getFluidInTank(0).getAmount() == KvCacheRating.COMPRESS_INPUT_MB,
+                    "power and hot KV fluid alone must leave the recipe waiting for CWU/t");
+
+            BlockPos sourcePipe = new BlockPos(4, 4, 5);
+            BlockPos destinationPipe = receiverPos.north();
+            TrainingTests.placeOpticalPipeRun(helper, sourcePipe, destinationPipe);
+            TrainingTests.connectPipeToBlock(helper, sourcePipe, Direction.NORTH);
+            TrainingTests.connectPipeToBlock(helper, destinationPipe, Direction.SOUTH);
+        });
+        helper.runAtTickTime(125, () -> helper.assertTrue(compressor.getRecipeLogic().isWorking(),
+                "the native optical connection must start compression"));
+        helper.runAtTickTime(240, () -> {
+            FluidStack result = output.tank.getFluidInTank(0);
+            helper.assertTrue(input.tank.getFluidInTank(0).isEmpty() &&
+                    result.getFluid() == HyperClusterFluids.COMPRESSED_KV_CACHE.getFluid() &&
+                    result.getAmount() == KvCacheRating.COMPRESS_OUTPUT_MB,
+                    "one hot-fluid batch must yield exactly " + KvCacheRating.COMPRESS_OUTPUT_MB + " mB, got " +
+                            result);
             helper.succeed();
         });
     }

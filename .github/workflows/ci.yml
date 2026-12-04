@@ -1,8 +1,8 @@
 name: CI
 
 # One pipeline, two audiences:
-#   validate     — the merge gate: PRs and every push to main run the same steps.
-#   client-smoke — the Xvfb client run, kept manual so it never gates a merge.
+#   validate     — the baseline merge gate and the newer GTCEu compatibility checks.
+#   client-smoke — the Xvfb client run on both GTCEu versions, dispatched manually.
 on:
   pull_request:
   push:
@@ -24,9 +24,21 @@ concurrency:
 
 jobs:
   validate:
-    name: validate
+    name: ${{ matrix.check }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gtceu: '7.4.0'
+            check: validate
+            artifact-suffix: ''
+          - gtceu: '7.5.3'
+            check: validate (GTCEu 7.5.3)
+            artifact-suffix: -gtceu-7.5.3
+    env:
+      GTCEU_RUNTIME_VERSION: ${{ matrix.gtceu }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -58,7 +70,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew --stacktrace runData 2>&1 | tee ci-logs/gradle-rundata.log
+          ./gradlew --stacktrace "-Pgtceu_runtime_version=$GTCEU_RUNTIME_VERSION" runData 2>&1 | tee ci-logs/gradle-rundata.log
 
       - name: Fail if generated resources are not committed
         run: |
@@ -84,13 +96,13 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew --stacktrace spotlessCheck 2>&1 | tee ci-logs/gradle-spotless.log
+          ./gradlew --stacktrace "-Pgtceu_runtime_version=$GTCEU_RUNTIME_VERSION" spotlessCheck 2>&1 | tee ci-logs/gradle-spotless.log
 
       - name: Build
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew --stacktrace build 2>&1 | tee ci-logs/gradle-build.log
+          ./gradlew --stacktrace "-Pgtceu_runtime_version=$GTCEU_RUNTIME_VERSION" build 2>&1 | tee ci-logs/gradle-build.log
 
       - name: Report build artifacts
         run: |
@@ -140,7 +152,7 @@ jobs:
           # would report tee's status and a failing suite would look green.
           set -uo pipefail
           mkdir -p ci-logs
-          ./gradlew --stacktrace runGametest 2>&1 | tee ci-logs/gradle-gametest.log
+          ./gradlew --stacktrace "-Pgtceu_runtime_version=$GTCEU_RUNTIME_VERSION" runGametest 2>&1 | tee ci-logs/gradle-gametest.log
           # PIPESTATUS must be read before any other command overwrites it.
           status=${PIPESTATUS[0]}
           echo "gradle_exit=${status}" >> "$GITHUB_OUTPUT"
@@ -200,7 +212,7 @@ jobs:
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: gregtech-hypercluster-jar
+          name: gregtech-hypercluster-jar${{ matrix.artifact-suffix }}
           path: |
             build/libs/*.jar
             ci-logs/jar-sha256.txt
@@ -213,7 +225,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: validate-failure-logs
+          name: validate-failure-logs${{ matrix.artifact-suffix }}
           path: |
             ci-logs/**
             run/gametest/logs/**
@@ -227,10 +239,16 @@ jobs:
   # Not a merge gate — a real GL context is slow and occasionally flaky.
   # ---------------------------------------------------------------------------
   client-smoke:
-    name: client-smoke
+    name: client-smoke (GTCEu ${{ matrix.gtceu }})
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        gtceu: ['7.4.0', '7.5.3']
+    env:
+      GTCEU_RUNTIME_VERSION: ${{ matrix.gtceu }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -252,13 +270,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb imagemagick
 
       - name: Boot the client under Xvfb
-        run: bash .github/scripts/client-smoke.sh
+        run: bash .github/scripts/client-smoke.sh ci-logs/client-smoke "-Pgtceu_runtime_version=$GTCEU_RUNTIME_VERSION"
 
       - name: Upload client evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: client-smoke-evidence
+          name: client-smoke-evidence-gtceu-${{ matrix.gtceu }}
           path: ci-logs/client-smoke/
           if-no-files-found: warn
           retention-days: 14
